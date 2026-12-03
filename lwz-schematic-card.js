@@ -144,6 +144,7 @@ const LWZ_CSS = `
   .pipeg:not(.flowing) .pipe { opacity: .4; }
   .pipeg.stale .pipe { stroke: var(--disabled-text-color, #888) !important; opacity: .3; }
   .flowing .dash { opacity: 1; animation: lwzflow .9s linear infinite; }
+  .flowing.rev .dash { animation-direction: reverse; }
   @keyframes lwzflow { to { stroke-dashoffset: -18; } }
   .rotor { transform-box: fill-box; transform-origin: center; }
   .running .rotor { animation: lwzspin 1.1s linear infinite; }
@@ -357,7 +358,9 @@ class LWZSchematicCard extends HTMLElement {
   ${lwzPipe("w_cond", "M620,140 H660")}
   ${lwzPipe("w_boost", "M720,140 H780")}
   ${lwzPipe("w_hc0", "M780,140 H831")}
-  ${lwzPipe("w_hc", "M859,140 H975 V615")}
+  ${lwzPipe("w_hc", "M859,140 H975 V365")}
+  ${lwzPipe("w_hc_mid", "M975,365 V485")}
+  ${lwzPipe("w_hc_low", "M975,485 V615")}
   ${lwzPipe("w_up", "M975,365 H1400 V379")}
   ${lwzPipe("w_gr", "M975,615 H1400 V629")}
   <!-- heating return: floors -> riser -> main -> solar HX -> condenser -->
@@ -670,8 +673,14 @@ class LWZSchematicCard extends HTMLElement {
     if (hcPump) { floorFlowT = fireFloor !== null ? Math.max(tFlow ?? 0, fireFloor) : tFlow; floorRetT = tRet; }
     else if (firePump) { floorFlowT = fireFloor; floorRetT = null; }
     const floorFlowing = hcPump || firePump;
-    // riser between pump 20 and the floors
-    this._pipe("w_hc", coilOnly && !firePump ? null : (hcPump ? tFlow : floorFlowT), floorFlowing);
+    // Riser from pump 20: top part (to the upper-floor tee) only carries
+    // flow when pump 20 runs. The fireplace joins lower down (y 485), so with
+    // only the fire running the middle part flows upwards to the upper floor.
+    this._pipe("w_hc", hcPump ? tFlow : null, hcPump);
+    const riserT = coilOnly && !firePump ? null : floorFlowT;
+    this._pipe("w_hc_mid", riserT, floorFlowing);
+    this.shadowRoot.getElementById("w_hc_mid").classList.toggle("rev", firePump && !hcPump);
+    this._pipe("w_hc_low", riserT, floorFlowing);
     for (const id of ["w_up", "w_gr"]) this._pipe(id, coilOnly && !firePump ? null : floorFlowT, floorFlowing);
     for (const id of ["w_ret_up", "w_ret_gr"]) this._pipe(id, coilOnly && !firePump ? null : floorRetT, floorFlowing);
     // common return to condenser (through the solar exchanger)
