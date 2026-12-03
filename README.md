@@ -419,6 +419,8 @@ views:
 | `preheat_tank` | `false` | Draw the fireplace-charged DHW preheat tank |
 | `ventilation` | `true` | Draw the ventilation fan box |
 | `min_width` | `960` | Minimum drawing width in px; narrower screens (phones) scroll sideways. `0` = always shrink to fit |
+| `stale_minutes` | `25` | Mark the LWZ data as stale (orange warning) after this many minutes without an update |
+| `status_chips` | `anomalies` | Header chips: only unusual states (summer, non-normal modes, EVU blocked, faults), or `all` |
 | `house_labels.upper` / `.ground` | `Upstairs` / `Salon` | Labels of the two room sensors |
 | `entities.<key>` | see the top of `lwz-schematic-card.js` | Override any entity; `null` leaves it blank (`--`) |
 

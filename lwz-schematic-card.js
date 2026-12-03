@@ -31,6 +31,8 @@
  * preheat_tank: true   # draw the fireplace-charged DHW preheat tank (default false)
  * ventilation: true    # draw the ventilation fan box (default true)
  * min_width: 960       # px; below this the card scrolls sideways (0 = always shrink)
+ * stale_minutes: 25    # flag the LWZ data as stale after this many minutes without updates
+ * status_chips: anomalies   # header chips: "anomalies" (default) or "all"
  * house_labels:
  *   upper: Upstairs hall
  *   ground: Salon
@@ -90,6 +92,7 @@ const LWZ_DEFAULT_ENTITIES = {
   op_mode: "select.lwz403_p_op_mode",
   evu: "binary_sensor.lwz403_evu_release",
   faults: "sensor.lwz403_number_of_faults",
+  clock: "sensor.lwz403_sec",   // changes on every poll of the clock block: used for the "data is stale" check
   // house
   room_set: "sensor.lwz403_room_set_temp",
   rc: "sensor.lwz403_inside_temp_rc",
@@ -98,7 +101,7 @@ const LWZ_DEFAULT_ENTITIES = {
   feels: "sensor.indoor_feels_like_temperature",
   // fireplace
   fire_pump: "binary_sensor.lwz403_oven_fireplace",
-  fire_water: "sensor.ehouse_salon_temp_kominek_woda",
+  fire_water: "sensor.ehouse_salon_temp_kominek_woda",   // exit pipe: only valid while the fireplace pump runs
   fire_burning: "binary_sensor.ehouse_kominek_burning",
   fire_hold: "timer.kominek_fire_hold",
   fire_fan: "switch.d7o06_komineknawiew",
@@ -142,12 +145,14 @@ const LWZ_CSS = `
   .dash { fill: none; stroke: rgba(255,255,255,.75); stroke-width: 3; stroke-linecap: round;
           stroke-dasharray: 2 16; opacity: 0; transition: opacity .6s; }
   .pipeg:not(.flowing) .pipe { opacity: .4; }
-  .pipeg.stale .pipe { stroke: var(--disabled-text-color, #888) !important; opacity: .3; }
+  .pipeg.stale .pipe { stroke: var(--disabled-text-color, #888) !important; stroke-width: 3; opacity: .35; }
+  .pipeg.stale .gap { stroke-width: 7; }
   .flowing .dash { opacity: 1; animation: lwzflow .9s linear infinite; }
   .flowing.rev .dash { animation-direction: reverse; }
   @keyframes lwzflow { to { stroke-dashoffset: -18; } }
   .rotor { transform-box: fill-box; transform-origin: center; }
   .running .rotor { animation: lwzspin 1.1s linear infinite; }
+  .running > circle.unit { fill: rgba(102,187,106,.35); stroke: #66bb6a; }
   @keyframes lwzspin { to { transform: rotate(360deg); } }
   .on-glow { filter: drop-shadow(0 0 6px rgba(255,140,0,.9)); }
   .chip { font-size: 12.5px; }
@@ -212,6 +217,8 @@ class LWZSchematicCard extends HTMLElement {
       preheat_tank: false,
       ventilation: true,
       fire_mix_limit: LWZ_FIRE_MIX_LIMIT,
+      stale_minutes: 25,
+      status_chips: "anomalies",
       ...config,
       entities: { ...LWZ_DEFAULT_ENTITIES, ...(config.entities || {}) },
       house_labels: { upper: "Upstairs", ground: "Salon", ...(config.house_labels || {}) },
@@ -236,6 +243,14 @@ class LWZSchematicCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     this._update();
+  }
+
+  connectedCallback() {
+    this._tick = setInterval(() => this._update(), 60000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._tick);
   }
 
   // ---------- state access ----------
@@ -291,7 +306,7 @@ class LWZSchematicCard extends HTMLElement {
   <!-- header -->
   <text class="title" x="20" y="38">${c.title}</text>
   <text id="chips" class="chip" x="1420" y="36" text-anchor="end"></text>
-  <text id="statusline" class="ts" x="20" y="62"></text>
+  <text id="statusline" class="t" x="20" y="64"></text>
 
   <!-- outside -->
   <rect class="box" x="16" y="90" width="158" height="200" rx="12"/>
@@ -428,7 +443,7 @@ class LWZSchematicCard extends HTMLElement {
     ${lwzPipe("w_mains", "M865,686 V652", { thin: true })}
     <path d="M853,689 H877" stroke="var(--secondary-text-color)" stroke-width="3" stroke-linecap="round"/>
     <text class="ts" x="884" y="684">cold water in</text>
-    ${lwzPipe("f_pre", "M1300,558 H915 M915,578 H1300", { thin: true, gap: true })}
+    ${lwzPipe("f_pre", "M1325,602 V636 H915 M915,646 H1355 V602", { thin: true, gap: true })}
   </g>
 
   <!-- house -->
@@ -470,7 +485,6 @@ class LWZSchematicCard extends HTMLElement {
   <text class="ts" x="32" y="555">electric</text>${lwzVal("pel", 160, 555, "t", "end")}
   <text class="ts" x="32" y="579">heat</text>${lwzVal("qc", 160, 579, "t", "end")}
   <text class="ts" x="32" y="603">COP</text><text id="v_cop" class="t" x="160" y="603" text-anchor="end">--</text>
-  <text id="v_mode" class="t" x="32" y="652" font-weight="500">--</text>
 
   <text class="tl" x="184" y="530">Heating today</text>
   <text class="ts" x="184" y="555">electric</text>${lwzVal("el_hc_day", 312, 555, "t", "end")}
@@ -617,30 +631,28 @@ class LWZSchematicCard extends HTMLElement {
     else if (comp && dhwMode) mode = "heating hot water";
     else if (comp) mode = "heating floors";
     else if (hcPump) mode = "circulating";
-    if (burning) mode += " · fire";
-    if (solarPump) mode += " · solar";
-    this._setText("mode", mode);
+    if (comp) mode += ` (compressor ${this._fmt("pel", 0)})`;
 
     // header chips
     const chips = [];
     const chip = (txt, col) => `<tspan dx="14" fill="${col}">● </tspan><tspan fill="var(--primary-text-color)">${txt}</tspan>`;
+    const all = c.status_chips === "all";
     const season = this._str("season");
-    if (season) chips.push(chip(season, season === "winter" ? "#4fc3f7" : "#ffb300"));
+    if (season && (all || season !== "winter")) chips.push(chip(season, season === "winter" ? "#4fc3f7" : "#ffb300"));
     const hcm = this._str("hc_op_mode");
-    if (hcm) chips.push(chip(`HC ${hcm}`, "#90a4ae"));
+    if (hcm && (all || hcm !== "normal")) chips.push(chip(`HC ${hcm}`, all ? "#90a4ae" : "#ffb300"));
     const opm = this._str("op_mode");
-    if (opm) chips.push(chip(opm, "#90a4ae"));
-    if (this._st("evu")) chips.push(chip(this._on("evu") ? "EVU ok" : "EVU blocked", this._on("evu") ? "#66bb6a" : "#ef5350"));
+    if (opm && (all || opm !== "automatic")) chips.push(chip(opm, all ? "#90a4ae" : "#ffb300"));
+    if (this._st("evu") && (all || !this._on("evu"))) chips.push(chip(this._on("evu") ? "EVU ok" : "EVU blocked", this._on("evu") ? "#66bb6a" : "#ef5350"));
     const nf = this._num("faults");
-    if (nf !== null) chips.push(chip(nf > 0 ? `${nf} fault(s)` : "no faults", nf > 0 ? "#ef5350" : "#66bb6a"));
+    if (nf !== null && (all || nf > 0)) chips.push(chip(nf > 0 ? `${nf} fault(s)` : "no faults", nf > 0 ? "#ef5350" : "#66bb6a"));
     const chipsEl = $("chips");
     const chipsHtml = chips.join("");
     if (chipsEl.innerHTML !== chipsHtml) chipsEl.innerHTML = chipsHtml;
 
     const status = [];
-    status.push(comp ? `compressor on (${dhwMode ? "DHW" : hcMode ? "heating" : "—"})` : "compressor off");
+    status.push(mode);
     if (boost.some(Boolean)) status.push(`booster stage ${boost.lastIndexOf(true) + 1}`);
-    if (defrost) status.push("defrosting");
     if (this._on("ice")) status.push("ice monitor!");
     if (burning) status.push(firePump ? "fireplace pump running" : "fireplace burning");
     if (solarPump) status.push("solar pump running");
@@ -724,13 +736,27 @@ class LWZSchematicCard extends HTMLElement {
     fireg.classList.toggle("fanon", fireFan);
     $("firePumpG").classList.toggle("running", firePump);
     $("fanTxt").textContent = fireFan ? "fan on" : "fan off";
-    this._pipe("f_out", firePump ? tFire : (tFire !== null ? tFire : null), firePump);
+    this._pipe("f_out", firePump ? tFire : null, firePump);
+    // the jacket sensor sits on the exit pipe and cools down when the pump stops
+    const fw = $("v_fire_water");
+    fw.setAttribute("opacity", firePump ? "1" : ".5");
+    if (!firePump && tFire !== null) this._setText("fire_water", `${tFire.toFixed(0)} °C · off`);
     this._pipe("f_ret", firePump ? (tRet ?? null) : null, firePump);
 
-    const last = this._st("flow");
-    if (last) {
+    // data freshness: newest update among the LWZ's own entities
+    const lastMs = ["clock", "flow", "ret", "compressor", "pel", "evap", "outside", "dhw"]
+      .map((k) => this._st(k)).filter(Boolean)
+      .map((st) => Date.parse(st.last_updated)).filter((t) => !Number.isNaN(t))
+      .reduce((a, b) => Math.max(a, b), 0);
+    const upd = $("updated");
+    if (lastMs) {
       const lang = this._hass.locale?.language || this._hass.language || undefined;
-      $("updated").textContent = `LWZ data: ${new Date(last.last_updated).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })}`;
+      const ageMin = (Date.now() - lastMs) / 60000;
+      const stale = ageMin > Number(c.stale_minutes);
+      const hhmm = new Date(lastMs).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+      upd.textContent = stale ? `⚠ LWZ data stale: last update ${hhmm} (${Math.round(ageMin)} min ago)` : `LWZ data: ${hhmm}`;
+      upd.setAttribute("fill", stale ? "#ff9800" : "var(--secondary-text-color)");
+      upd.setAttribute("opacity", stale ? "1" : ".7");
     }
   }
 }
