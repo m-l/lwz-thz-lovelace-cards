@@ -272,7 +272,7 @@ class LWZSchematicCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
 <style>${LWZ_CSS}</style>
 <ha-card>
-<div class="wrap"><svg viewBox="0 0 1440 690" xmlns="http://www.w3.org/2000/svg">
+<div class="wrap"><svg viewBox="0 0 1465 705" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="lwzArrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto">
       <path d="M0,0 L10,5 L0,10 z" fill="var(--secondary-text-color)"/></marker>
@@ -394,16 +394,17 @@ class LWZSchematicCard extends HTMLElement {
   <rect id="b2" data-e="boost2" class="v" x="685" y="122" width="10" height="36" rx="2" fill="#777"/>
   <rect id="b3" data-e="boost3" class="v" x="700" y="122" width="10" height="36" rx="2" fill="#777"/>
 
-  <!-- solar -->
+  <!-- solar: collectors on the roof, loop down outside the house to the
+       solar heat exchanger in the return line -->
   <g class="${hide(c.solar)}">
-    ${lwzPipe("s_loop", "M712,535 V594 M748,535 V594", { thin: true })}
+    ${lwzPipe("s_loop", "M1390,124 H1452 V698 H748 V535 M712,535 V686 H1440 V134 H1390", { thin: true })}
     <rect class="unit" x="700" y="505" width="60" height="30" rx="4"/>
     <text class="ts" x="730" y="525" text-anchor="middle">solar</text>
-    <path class="unit" d="M650,640 L688,592 L790,592 L752,640 Z"/>
-    <path d="M672,640 L710,592 M697,640 L735,592 M722,640 L760,592" stroke="var(--secondary-text-color)" stroke-width="1.2"/>
-    <circle id="solarLed" data-e="solar_pump" class="v" cx="772" cy="566" r="7" fill="#777"/>
-    ${lwzVal("collector", 720, 662, "t", "middle")}
-    <text id="solarTxt" class="ts" x="720" y="678" text-anchor="middle">collectors</text>
+    <path class="unit" d="M1250,96 L1390,133 L1390,119 L1250,82 Z"/>
+    <path d="M1285,105 L1285,91 M1320,114 L1320,100 M1355,124 L1355,110" stroke="var(--secondary-text-color)" stroke-width="1.2"/>
+    <circle id="solarLed" data-e="solar_pump" class="v" cx="1240" cy="80" r="6" fill="#777"/>
+    ${lwzVal("collector", 1330, 86, "t", "middle")}
+    <text id="solarTxt" class="ts" x="1330" y="68" text-anchor="middle">collectors</text>
   </g>
   <g class="${hide(!c.solar)}">${lwzPipe("w_ret_ns", "M760,520 H700")}</g>
 
@@ -538,7 +539,6 @@ class LWZSchematicCard extends HTMLElement {
     const hcPump = this._on("hc_pump") || this._on("hc_pump2");
     const dhwPump = this._on("dhw_pump") || (comp && dhwMode);
     const boost = [this._on("boost1"), this._on("boost2"), this._on("boost3")];
-    const fans = ["fan_main", "fan_in", "fan_out"].map((k) => this._num(k) || 0);
     const solarPump = c.solar && this._on("solar_pump");
     const firePump = c.fireplace && this._on("fire_pump");
     const burning = c.fireplace && (firePump || this._on("fire_burning") || this._on("fire_hold"));
@@ -646,7 +646,9 @@ class LWZSchematicCard extends HTMLElement {
     $("evapTint").setAttribute("fill", lwzTempColor(tEvap) || "#888");
     $("condTint").setAttribute("fill", lwzTempColor(tCond) || "#888");
     $("defrostTxt").classList.toggle("hidden", !defrost);
-    $("airg").classList.toggle("airflow", comp || fans.some((f) => f > 0));
+    // Air through the evaporator is moved by the expelled-air (heat pump) fan;
+    // the supply/extract fans only drive the ventilation side.
+    $("airg").classList.toggle("airflow", comp || (this._num("fan_main") || 0) > 0);
 
     // --- water side
     // The flow sensor (B2) sits on the shared riser, so it describes
