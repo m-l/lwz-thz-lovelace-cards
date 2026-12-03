@@ -466,9 +466,10 @@ class LWZSchematicCard extends HTMLElement {
     ${lwzPipe("s_loop", "M1390,124 H1452 V724 H760 V425 M730,425 V712 H1440 V134 H1390", { thin: true })}
     <rect class="unit" x="715" y="395" width="60" height="30" rx="4"/>
     <text class="ts" x="745" y="415" text-anchor="middle">solar</text>
+    ${lwzPump("solarPumpG", "solar_pump", 760, 590, 11)}
+    <text class="ts" x="775" y="587">solar</text><text class="ts" x="775" y="601">pump</text>
     <path class="unit" d="M1250,96 L1390,133 L1390,119 L1250,82 Z"/>
     <path d="M1285,105 L1285,91 M1320,114 L1320,100 M1355,124 L1355,110" stroke="var(--secondary-text-color)" stroke-width="1.2"/>
-    <circle id="solarLed" data-e="solar_pump" class="v" cx="1240" cy="80" r="6" fill="#777"/>
     ${lwzVal("collector", 1330, 86, "t", "middle")}
     <text id="solarTxt" class="ts" x="1330" y="68" text-anchor="middle">collectors</text>
   </g>
@@ -670,7 +671,7 @@ class LWZSchematicCard extends HTMLElement {
     const logs = this._num("logs_today"), lfc = this._num("logs_fc");
     this._setText("logs", `${logs === null ? "--" : logs}${lfc === null ? "" : ` / ~${lfc}`}`);
     $("solarTxt").textContent = solarPump ? "solar pump on" : "collectors";
-    $("solarLed").setAttribute("fill", solarPump ? "#66bb6a" : "#777");
+    $("solarPumpG").classList.toggle("running", solarPump);
     $("mixTxt").textContent = `mix ≤${mixLimit}°`;
 
     const cop = (q, p) => (q !== null && p !== null && p > 0 && q > 0 ? (q / p).toFixed(1) : "--");
