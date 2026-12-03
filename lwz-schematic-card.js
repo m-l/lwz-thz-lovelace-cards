@@ -146,12 +146,14 @@ const LWZ_CSS = `
   .box { fill: var(--secondary-background-color, rgba(127,127,127,.08)); stroke: var(--divider-color, rgba(127,127,127,.3)); stroke-width: 1.5; }
   .outline { fill: none; stroke: var(--secondary-text-color); stroke-width: 2; }
   .unit { fill: var(--card-background-color, #fff); stroke: var(--secondary-text-color); stroke-width: 2; }
-  .pipe { fill: none; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; transition: stroke 1.5s, opacity .6s; }
+  .pipe { fill: none; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; transition: stroke 1.5s, opacity .6s, stroke-width .6s; }
   .thin .pipe { stroke-width: 6; }
   .gap  { fill: none; stroke: var(--card-background-color, #fff); stroke-width: 15; }
   .dash { fill: none; stroke: rgba(255,255,255,.75); stroke-width: 3; stroke-linecap: round;
           stroke-dasharray: 2 16; opacity: 0; transition: opacity .6s; }
-  .pipeg:not(.flowing) .pipe { opacity: .4; }
+  /* only pipes that carry flow are drawn full width; idle ones are thin and faint */
+  .pipeg:not(.flowing) .pipe { stroke-width: 3.5; opacity: .45; }
+  .pipeg:not(.flowing) .gap { stroke-width: 8; }
   .pipeg.stale .pipe { stroke: var(--disabled-text-color, #888) !important; stroke-width: 3; opacity: .35; }
   .pipeg.stale .gap { stroke-width: 7; }
   .pipeg.faint .pipe { stroke-width: 3; opacity: .3; }
