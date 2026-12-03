@@ -366,10 +366,11 @@ only auto-registers `thz-heating-curve-card.js`, so add this card as a
 resource yourself:
 
 1. **Settings → Dashboards → ⋮ (top right) → Resources → Add resource**
-2. URL: `/local/community/lwz-thz-lovelace-cards/lwz-schematic-card.js?v=<commit>`
+2. URL: `/local/community/lwz-thz-lovelace-cards/lwz-schematic-card.js`
    (`/hacsfiles/lwz-thz-lovelace-cards/...` points to the same file), type
-   **JavaScript module**. `<commit>` is any version tag, e.g. the short commit
-   id HACS shows for this repository; see below.
+   **JavaScript module**. Optionally append `?v=<anything>` and change it after
+   each update so browsers fetch the new file (see below); HACS does this
+   itself only for the resource it registered.
 3. Hard-refresh the browser (Ctrl+Shift+R / Cmd+Shift+R).
 
 #### Troubleshooting
@@ -379,8 +380,8 @@ resource yourself:
   above was never added (HACS doesn't do it for this card). Check that it's
   listed under Resources and the URL is right, then hard-refresh.
 - **Still the old version after a HACS update**: browsers and the companion
-  app cache resources aggressively. Change the `?v=` part of the resource URL
-  to the new commit id (any new value works), then hard-refresh. In the
+  app cache resources aggressively. Hard-refresh, or add/change a `?v=` value
+  on the resource URL (any new value works) so every device refetches it. In the
   companion app, use **Settings → Companion app → Debugging → Reset frontend
   cache** and reopen the app.
 - **Card is blank or values show `--`**: an entity in its config doesn't
