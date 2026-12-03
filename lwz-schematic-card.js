@@ -273,7 +273,7 @@ class LWZSchematicCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
 <style>${LWZ_CSS}</style>
 <ha-card>
-<div class="wrap"><svg viewBox="0 0 1465 705" xmlns="http://www.w3.org/2000/svg">
+<div class="wrap"><svg viewBox="0 0 1465 732" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="lwzArrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto">
       <path d="M0,0 L10,5 L0,10 z" fill="var(--secondary-text-color)"/></marker>
@@ -406,7 +406,7 @@ class LWZSchematicCard extends HTMLElement {
   <!-- solar: collectors on the roof, loop down outside the house to the
        solar heat exchanger in the return line -->
   <g class="${hide(c.solar)}">
-    ${lwzPipe("s_loop", "M1390,124 H1452 V698 H748 V535 M712,535 V686 H1440 V134 H1390", { thin: true })}
+    ${lwzPipe("s_loop", "M1390,124 H1452 V724 H748 V535 M712,535 V712 H1440 V134 H1390", { thin: true })}
     <rect class="unit" x="700" y="505" width="60" height="30" rx="4"/>
     <text class="ts" x="730" y="525" text-anchor="middle">solar</text>
     <path class="unit" d="M1250,96 L1390,133 L1390,119 L1250,82 Z"/>
@@ -425,8 +425,9 @@ class LWZSchematicCard extends HTMLElement {
     <text class="tl" x="865" y="596" text-anchor="middle">preheat</text>
     <text class="ts" x="865" y="612" text-anchor="middle">200 l</text>
     ${lwzVal("preheat", 865, 636, "ts")}
-    ${lwzPipe("w_mains", "M865,680 V652", { thin: true })}
-    <text class="ts" x="878" y="676">cold water</text>
+    ${lwzPipe("w_mains", "M865,686 V652", { thin: true })}
+    <path d="M853,689 H877" stroke="var(--secondary-text-color)" stroke-width="3" stroke-linecap="round"/>
+    <text class="ts" x="884" y="684">cold water in</text>
     ${lwzPipe("f_pre", "M1300,558 H915 M915,578 H1300", { thin: true, gap: true })}
   </g>
 
