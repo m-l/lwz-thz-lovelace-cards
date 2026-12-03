@@ -53,7 +53,7 @@ const LWZ_DEFAULT_ENTITIES = {
   defrost: "binary_sensor.lwz403_defrost",
   ice: "binary_sensor.lwz403_evaporator_ice_monitor",
   // ventilation
-  fan_main: "sensor.lwz403_main_ventilator_power",
+  fan_main: "sensor.lwz403_main_ventilator_power",   // expelled-air (heat pump) fan, P48 speed %
   fan_in: "sensor.lwz403_input_ventilator_power",
   fan_out: "sensor.lwz403_output_ventilator_power",
   // water side
@@ -301,15 +301,15 @@ class LWZSchematicCard extends HTMLElement {
   <g id="airg">
     <path class="air" d="M130,220 H192"/><path class="air" d="M130,248 H192"/><path class="air" d="M130,276 H192"/>
   </g>
-  <text class="ts" x="30" y="252">air</text>
+  <text class="ts" x="30" y="240">HP fan</text>
+  ${lwzVal("fan_main", 30, 262, "t", "start")}
 
   <!-- ventilation -->
   <g class="${hide(c.ventilation)}">
     <rect class="box" x="16" y="305" width="158" height="118" rx="12"/>
     <text class="tl" x="95" y="330" text-anchor="middle">Ventilation</text>
-    <text class="ts" x="30" y="356">main</text>${lwzVal("fan_main", 160, 356, "t", "end")}
-    <text class="ts" x="30" y="380">supply</text>${lwzVal("fan_in", 160, 380, "t", "end")}
-    <text class="ts" x="30" y="404">exhaust</text>${lwzVal("fan_out", 160, 404, "t", "end")}
+    <text class="ts" x="30" y="362">supply</text>${lwzVal("fan_in", 160, 362, "t", "end")}
+    <text class="ts" x="30" y="392">exhaust</text>${lwzVal("fan_out", 160, 392, "t", "end")}
   </g>
 
   <!-- refrigerant pipes -->
