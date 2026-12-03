@@ -373,15 +373,19 @@ class LWZSchematicCard extends HTMLElement {
   <!-- DHW coil branch -->
   ${lwzPipe("w_coil0", "M780,140 V188")}
   <!-- cylinder -->
-  <text class="tl" x="865" y="222" text-anchor="middle">Hot water 200 l</text>
+  <text class="tl" x="804" y="222">Hot water</text>
   <rect x="800" y="230" width="130" height="240" rx="24" fill="url(#lwzTank)" opacity=".35"/>
   <rect class="outline" x="800" y="230" width="130" height="240" rx="24"/>
   ${lwzPipe("w_coil", coil)}
   ${lwzVal("dhw", 865, 280, "tb")}
   ${lwzVal("dhw_set", 865, 300, "ts")}
   ${lwzVal("dhw_op_mode", 865, 316, "ts", "middle")}
-  ${lwzPipe("w_dhwout", "M865,230 V196", { thin: true })}
-  <text class="ts" x="878" y="200">DHW</text>
+  <text class="ts" x="865" y="460" text-anchor="middle">200 l</text>
+  ${lwzPipe("w_dhwout", "M902,230 V180 H929 V187", { thin: true })}
+  <g data-e="dhw" class="v">
+    <path d="M902,180 V168 M893,166 H911" stroke="var(--secondary-text-color)" stroke-width="3" stroke-linecap="round" fill="none"/>
+    <circle cx="902" cy="180" r="5" class="unit"/>
+  </g>
 
   ${lwzPump("pump20", "hc_pump", 845, 140)}
   <text class="ts" x="845" y="122" text-anchor="middle">HC pump</text>
