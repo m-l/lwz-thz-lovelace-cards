@@ -10,8 +10,8 @@ heat pump managed by the
 - **Weekly Schedule Card** (`custom:thz-schedule-card`) — a 7-day grid for
   editing the HC1/HC2/DHW/Fan comfort-window schedules.
 - **Schematic Card** (`custom:lwz-schematic-card`) — an animated system
-  diagram (refrigerant loop, booster, diverter, DHW tank, floor heating,
-  house, optional fireplace) with live sensor values.
+  diagram (refrigerant loop, booster, heating and DHW pumps, DHW cylinder,
+  solar, floor heating, house, optional fireplace) with live sensor values.
 
 <img width="496" height="463" alt="image" src="https://github.com/user-attachments/assets/157f46fc-793f-470e-a749-5141c55cfe8b" />
 
@@ -361,9 +361,33 @@ tank on the cold-water line charged by the fireplace.
 
 ### Installation
 
-HACS only auto-registers `thz-heating-curve-card.js`. Add this one as an
-extra resource: URL `/hacsfiles/lwz-thz-lovelace-cards/lwz-schematic-card.js`,
-type **JavaScript Module**.
+HACS downloads `lwz-schematic-card.js` with the rest of the repository but
+only auto-registers `thz-heating-curve-card.js`, so add this card as a
+resource yourself:
+
+1. **Settings → Dashboards → ⋮ (top right) → Resources → Add resource**
+2. URL: `/local/community/lwz-thz-lovelace-cards/lwz-schematic-card.js?v=<commit>`
+   (`/hacsfiles/lwz-thz-lovelace-cards/...` points to the same file), type
+   **JavaScript module**. `<commit>` is any version tag, e.g. the short commit
+   id HACS shows for this repository; see below.
+3. Hard-refresh the browser (Ctrl+Shift+R / Cmd+Shift+R).
+
+#### Troubleshooting
+
+- **"Configuration error – Custom element not found: lwz-schematic-card"**:
+  the browser hasn't loaded the card's JavaScript. Usually the resource
+  above was never added (HACS doesn't do it for this card). Check that it's
+  listed under Resources and the URL is right, then hard-refresh.
+- **Still the old version after a HACS update**: browsers and the companion
+  app cache resources aggressively. Change the `?v=` part of the resource URL
+  to the new commit id (any new value works), then hard-refresh. In the
+  companion app, use **Settings → Companion app → Debugging → Reset frontend
+  cache** and reopen the app.
+- **Card is blank or values show `--`**: an entity in its config doesn't
+  exist on your system. The `lwz403_*` defaults match the `lwz-thz-403`
+  integration's FHEM-style names, while the house and fireplace keys are the
+  author's own helpers, so override those under `entities:` (or set
+  `fireplace: false`, `preheat_tank: false`).
 
 ### Usage
 
