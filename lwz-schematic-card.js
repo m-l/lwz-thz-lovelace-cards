@@ -364,9 +364,11 @@ class LWZSchematicCard extends HTMLElement {
   ${lwzPipe("w_up", "M975,365 H1400 V379")}
   ${lwzPipe("w_gr", "M975,615 H1400 V629")}
   <!-- heating return: floors -> riser -> main -> solar HX -> condenser -->
-  ${lwzPipe("w_ret_up", "M1400,379 H950 V520", { gap: true })}
-  ${lwzPipe("w_ret_gr", "M1400,629 H950 V520", { gap: true })}
-  ${lwzPipe("w_ret", "M950,520 H760")}
+  ${lwzPipe("w_ret_up", "M1400,379 H950 V540", { gap: true })}
+  ${lwzPipe("w_ret_gr", "M1400,629 H950 V540", { gap: true })}
+  ${lwzPipe("w_ret_j", "M950,540 V520")}
+  ${lwzPipe("w_ret_hc", "M950,520 H790")}
+  ${lwzPipe("w_ret", "M790,520 H760")}
   ${lwzPipe("w_ret2", "M700,520 H645 V410 H620")}
   <!-- DHW coil branch -->
   ${lwzPipe("w_coil0", "M780,140 V188")}
@@ -685,6 +687,9 @@ class LWZSchematicCard extends HTMLElement {
     for (const id of ["w_ret_up", "w_ret_gr"]) this._pipe(id, coilOnly && !firePump ? null : floorRetT, floorFlowing);
     // common return to condenser (through the solar exchanger)
     const retT = anyLwz ? tRet : null;
+    // floor return up to where the DHW coil return joins: only with pump 20
+    this._pipe("w_ret_hc", hcPump ? tRet : null, hcPump);
+    this._pipe("w_ret_j", hcPump ? tRet : null, hcPump);
     this._pipe("w_ret", retT, anyLwz);
     this._pipe("w_ret2", retT, anyLwz);
     this._pipe("w_ret_ns", retT, anyLwz);
