@@ -9,6 +9,9 @@ heat pump managed by the
   immediate visual feedback.
 - **Weekly Schedule Card** (`custom:thz-schedule-card`) — a 7-day grid for
   editing the HC1/HC2/DHW/Fan comfort-window schedules.
+- **Schematic Card** (`custom:lwz-schematic-card`) — an animated system
+  diagram (refrigerant loop, booster, diverter, DHW tank, floor heating,
+  house, optional fireplace) with live sensor values.
 
 <img width="496" height="463" alt="image" src="https://github.com/user-attachments/assets/157f46fc-793f-470e-a749-5141c55cfe8b" />
 
@@ -327,3 +330,74 @@ Curve formula ported from the FHEM `00_THZ.pm` community module's
 `function_heatSetTemp` / `THZ_PrintcurveSVG`. The comfort/setback and
 midnight-crossing behaviour of the weekly schedule card is confirmed
 against Stiebel Eltron's own LWZ operating manual.
+
+
+## Schematic Card
+
+An animated system diagram of an LWZ 303/403 SOL, laid out after the
+function diagram in the installation manual (section 8.4): outside air,
+evaporator, compressor, expansion valve, condenser, electric booster, then
+the split into the circulation pump (heating flow to the floors) and the
+cylinder primary pump (coil in the 200 l DHW cylinder), with the common
+return passing the solar heat exchanger back to the condenser.
+
+Optional extras: solar collectors, a water-jacket fireplace that injects
+into the floor flow through a thermostatic mixing valve, and a DHW preheat
+tank on the cold-water line charged by the fireplace.
+
+- Pipes are coloured by temperature (blue = cold, red = hot) and get a
+  moving dash while they carry flow. Idle pipes are dimmed; pipes whose
+  temperature isn't known right now (e.g. the floor circuit while only the
+  DHW pump runs, because the flow/return sensors then describe the coil
+  loop) are grey.
+- Compressor and pumps spin while running, booster stages glow, flames
+  flicker while the fireplace burns.
+- Stats panel: live electric/thermal power and COP, today's heating and
+  DHW energy with daily COP, the heating curve's flow target/actual.
+- Click any value, pump, booster stage or the compressor to open Home
+  Assistant's standard more-info dialog (history, attributes, logbook).
+- Built once and updated in place, so animations don't restart on every
+  state change. Honours `prefers-reduced-motion`.
+
+### Installation
+
+HACS only auto-registers `thz-heating-curve-card.js`. Add this one as an
+extra resource: URL `/hacsfiles/lwz-thz-lovelace-cards/lwz-schematic-card.js`,
+type **JavaScript Module**.
+
+### Usage
+
+It's a wide drawing, so put it in its own view of type **Panel**. On a phone it keeps a readable size and scrolls sideways (see `min_width`):
+
+```yaml
+views:
+  - title: Pompa ciepła
+    path: lwz-schema
+    type: panel
+    cards:
+      - type: custom:lwz-schematic-card
+        title: LWZ 403 SOL
+        preheat_tank: true
+        house_labels:
+          upper: Upstairs hall
+          ground: Salon
+```
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `title` | `LWZ heat pump` | Card title |
+| `solar` | `true` | Draw the collectors and solar heat exchanger |
+| `fireplace` | `true` | Draw the fireplace, its mixing valve and the logs counter |
+| `fire_mix_limit` | `42` | Temperature limit of the fireplace mixing valve, °C |
+| `preheat_tank` | `false` | Draw the fireplace-charged DHW preheat tank |
+| `ventilation` | `true` | Draw the ventilation fan box |
+| `min_width` | `960` | Minimum drawing width in px; narrower screens (phones) scroll sideways. `0` = always shrink to fit |
+| `house_labels.upper` / `.ground` | `Upstairs` / `Salon` | Labels of the two room sensors |
+| `entities.<key>` | see the top of `lwz-schematic-card.js` | Override any entity; `null` leaves it blank (`--`) |
+
+The `lwz403_*` entities are the defaults from the `thz` integration. The
+house and fireplace keys (`upper`, `ground`, `feels`, `fire_*`, `logs_*`)
+default to the author's own helpers, so override them for your setup.
+`preheat` has no default; set it if your preheat tank has a sensor.

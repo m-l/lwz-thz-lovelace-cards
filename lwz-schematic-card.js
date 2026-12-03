@@ -1,0 +1,725 @@
+/**
+ * lwz-schematic-card.js
+ *
+ * A live, animated system schematic for a Stiebel Eltron / Tecalor
+ * LWZ 303/403 SOL heat pump (the `thz` integration), laid out after the
+ * function diagram in the installation manual (section 8.4):
+ *
+ *   condenser -> electric booster -> split:
+ *       circulation pump (20) -> heating flow -> floor circuit
+ *       cylinder primary pump (17) -> coil in the 200 l DHW cylinder
+ *   heating return + coil return -> solar heat exchanger (14) -> condenser
+ *
+ * Optional extras for houses that have them: solar collectors, a
+ * water-jacket fireplace that injects into the floor flow through a
+ * thermostatic mixing valve, and a DHW preheat tank on the cold-water
+ * line that the fireplace charges with its surplus heat.
+ *
+ * - Pipes are coloured by temperature (blue = cold, red = hot) and get a
+ *   moving dash while they carry flow; idle pipes are dimmed, pipes whose
+ *   temperature isn't known right now are grey.
+ * - Compressor and pumps spin while running, booster stages glow, flames
+ *   flicker while the fireplace burns.
+ * - Every value is clickable and opens the entity's more-info dialog.
+ * - Built once and then updated in place, so animations don't restart.
+ *
+ * --- Example Lovelace card config -----------------------------------
+ * type: custom:lwz-schematic-card
+ * title: LWZ 403 SOL
+ * solar: true          # draw collectors + solar heat exchanger (default true)
+ * fireplace: true      # draw the fireplace (default true)
+ * preheat_tank: true   # draw the fireplace-charged DHW preheat tank (default false)
+ * ventilation: true    # draw the ventilation fan box (default true)
+ * min_width: 960       # px; below this the card scrolls sideways (0 = always shrink)
+ * house_labels:
+ *   upper: Upstairs hall
+ *   ground: Salon
+ * entities:            # override any key of LWZ_DEFAULT_ENTITIES below
+ *   preheat: sensor.my_preheat_tank_temp
+ * Best placed alone in a view of type "panel" so it gets the full width.
+ * -----------------------------------------------------------------------
+ */
+
+const LWZ_DEFAULT_ENTITIES = {
+  // refrigerant side
+  outside: "sensor.lwz403_outside_temp",
+  outside_f: "sensor.lwz403_outside_temp_filtered",
+  evap: "sensor.lwz403_evaporator_temp",
+  hot_gas: "sensor.lwz403_hot_gas_temp",
+  condenser: "sensor.lwz403_condenser_temp",
+  p_nd: "sensor.lwz403_p_nd",
+  p_hd: "sensor.lwz403_p_hd",
+  compressor: "binary_sensor.lwz403_compressor",
+  defrost: "binary_sensor.lwz403_defrost",
+  ice: "binary_sensor.lwz403_evaporator_ice_monitor",
+  // ventilation
+  fan_main: "sensor.lwz403_main_ventilator_power",
+  fan_in: "sensor.lwz403_input_ventilator_power",
+  fan_out: "sensor.lwz403_output_ventilator_power",
+  // water side
+  flow: "sensor.lwz403_flow_temp",
+  ret: "sensor.lwz403_return_temp",
+  dhw: "sensor.lwz403_dhw_temp",
+  dhw_set: "sensor.lwz403_dhw_set_temp",
+  heat_set: "sensor.lwz403_heat_set_temp",
+  heat_temp: "sensor.lwz403_heat_temp",
+  integral: "sensor.lwz403_integral_heat",
+  dhw_mode: "binary_sensor.lwz403_heating_dhw",
+  hc_mode: "binary_sensor.lwz403_heating_hc",
+  hc_pump: "binary_sensor.lwz403_pump_hc",
+  hc_pump2: "binary_sensor.lwz403_heating_circuit_pump",
+  dhw_pump: "binary_sensor.lwz403_dhw_pump",
+  boost1: "binary_sensor.lwz403_booster_stage1",
+  boost2: "binary_sensor.lwz403_booster_stage2",
+  boost3: "binary_sensor.lwz403_booster_stage3",
+  // solar
+  collector: "sensor.lwz403_collector_temp",
+  solar_pump: "binary_sensor.lwz403_solar_pump",
+  // power / energy
+  pel: "sensor.lwz403_actual_power_pel",
+  qc: "sensor.lwz403_actual_power_qc",
+  el_hc_day: "sensor.lwz403_s_electr_hcday",
+  heat_hc_day: "sensor.lwz403_s_heat_hcday",
+  el_dhw_day: "sensor.lwz403_s_electr_dhwday",
+  heat_dhw_day: "sensor.lwz403_s_heat_dhwday",
+  recovered_day: "sensor.lwz403_s_heat_recovered_day",
+  // status
+  season: "sensor.lwz403_season_mode",
+  hc_op_mode: "sensor.lwz403_hc_op_mode",
+  dhw_op_mode: "sensor.lwz403_dhw_op_mode",
+  op_mode: "select.lwz403_p_op_mode",
+  evu: "binary_sensor.lwz403_evu_release",
+  faults: "sensor.lwz403_number_of_faults",
+  // house
+  room_set: "sensor.lwz403_room_set_temp",
+  rc: "sensor.lwz403_inside_temp_rc",
+  upper: "sensor.upstairs_hall_temperature",
+  ground: "sensor.salon_temperature",
+  feels: "sensor.indoor_feels_like_temperature",
+  // fireplace
+  fire_pump: "binary_sensor.lwz403_oven_fireplace",
+  fire_water: "sensor.ehouse_salon_temp_kominek_woda",
+  fire_burning: "binary_sensor.ehouse_kominek_burning",
+  fire_hold: "timer.kominek_fire_hold",
+  fire_fan: "switch.d7o06_komineknawiew",
+  logs_today: "counter.kominek_logs_today",
+  logs_fc: "input_number.wood_logs_today",
+  preheat: null,
+};
+
+// Temperature at which the fireplace's thermostatic mixing valve limits
+// the water it injects into the floor flow (config: fire_mix_limit).
+const LWZ_FIRE_MIX_LIMIT = 42;
+
+// ---------- helpers ---------------------------------------------------------
+
+function lwzTempColor(t) {
+  if (t === null || t === undefined || Number.isNaN(t)) return null;
+  // 5 °C -> hue 215 (blue), 55 °C -> hue 0 (red)
+  const f = Math.min(1, Math.max(0, (t - 5) / 50));
+  const hue = 215 - 215 * f;
+  return `hsl(${hue.toFixed(0)}, 78%, ${(52 - 6 * f).toFixed(0)}%)`;
+}
+
+const LWZ_CSS = `
+  ha-card { padding: 8px 8px 4px; overflow: hidden; }
+  .wrap { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+  svg { width: 100%; min-width: var(--lwz-min-width, 960px); height: auto; display: block; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
+  .t   { fill: var(--primary-text-color); font-size: 15px; }
+  .ts  { fill: var(--secondary-text-color); font-size: 12.5px; }
+  .tl  { fill: var(--secondary-text-color); font-size: 12.5px; letter-spacing: .04em; text-transform: uppercase; }
+  .tb  { fill: var(--primary-text-color); font-size: 22px; font-weight: 500; }
+  .tbb { fill: var(--primary-text-color); font-size: 32px; font-weight: 500; }
+  .title { fill: var(--primary-text-color); font-size: 22px; font-weight: 500; }
+  .v { cursor: pointer; }
+  .v:hover { text-decoration: underline; }
+  .box { fill: var(--secondary-background-color, rgba(127,127,127,.08)); stroke: var(--divider-color, rgba(127,127,127,.3)); stroke-width: 1.5; }
+  .outline { fill: none; stroke: var(--secondary-text-color); stroke-width: 2; }
+  .unit { fill: var(--card-background-color, #fff); stroke: var(--secondary-text-color); stroke-width: 2; }
+  .pipe { fill: none; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; transition: stroke 1.5s, opacity .6s; }
+  .thin .pipe { stroke-width: 6; }
+  .gap  { fill: none; stroke: var(--card-background-color, #fff); stroke-width: 15; }
+  .dash { fill: none; stroke: rgba(255,255,255,.75); stroke-width: 3; stroke-linecap: round;
+          stroke-dasharray: 2 16; opacity: 0; transition: opacity .6s; }
+  .pipeg:not(.flowing) .pipe { opacity: .4; }
+  .pipeg.stale .pipe { stroke: var(--disabled-text-color, #888) !important; opacity: .3; }
+  .flowing .dash { opacity: 1; animation: lwzflow .9s linear infinite; }
+  @keyframes lwzflow { to { stroke-dashoffset: -18; } }
+  .rotor { transform-box: fill-box; transform-origin: center; }
+  .running .rotor { animation: lwzspin 1.1s linear infinite; }
+  @keyframes lwzspin { to { transform: rotate(360deg); } }
+  .on-glow { filter: drop-shadow(0 0 6px rgba(255,140,0,.9)); }
+  .chip { font-size: 12.5px; }
+  .air { stroke: var(--secondary-text-color); stroke-width: 2.5; fill: none; opacity: .35;
+         stroke-dasharray: 6 6; marker-end: url(#lwzArrow); }
+  .airflow .air { opacity: .9; animation: lwzair 1s linear infinite; }
+  @keyframes lwzair { to { stroke-dashoffset: -12; } }
+  .flame { transform-box: fill-box; transform-origin: 50% 100%; }
+  .burning .flame { animation: lwzflick 0.9s ease-in-out infinite alternate; }
+  .burning .flame.f2 { animation-duration: 0.7s; animation-delay: .2s; }
+  .burning .flame.f3 { animation-duration: 1.1s; animation-delay: .1s; }
+  @keyframes lwzflick { from { transform: scaleY(.85) skewX(-3deg); } to { transform: scaleY(1.1) skewX(3deg); } }
+  .fireoff .flame { opacity: 0; }
+  .hotair { stroke: hsl(20,85%,55%); stroke-width: 4; fill: none; stroke-dasharray: 8 8; opacity: 0; marker-end: url(#lwzArrowHot); }
+  .fanon .hotair { opacity: .9; animation: lwzair .8s linear infinite; }
+  .defrost-on { animation: lwzblink 1s step-end infinite; }
+  @keyframes lwzblink { 50% { opacity: .2; } }
+  .hidden { display: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .flowing .dash, .running .rotor, .airflow .air, .burning .flame, .fanon .hotair, .defrost-on { animation: none; }
+  }
+`;
+
+// A pipe = optional gap stroke + coloured base + moving dash overlay.
+function lwzPipe(id, d, opts = {}) {
+  return `<g id="${id}" class="pipeg ${opts.thin ? "thin" : ""}">
+    ${opts.gap ? `<path class="gap" d="${d}"/>` : ""}
+    <path class="pipe" d="${d}"/>
+    <path class="dash" d="${d}"/>
+  </g>`;
+}
+
+// A clickable value text; `k` identifies it for updates, `e` = entity key.
+function lwzVal(k, x, y, cls = "t", anchor = "middle", e = k) {
+  return `<text id="v_${k}" data-e="${e}" class="${cls} v" x="${x}" y="${y}" text-anchor="${anchor}">--</text>`;
+}
+
+// A pump symbol (circle + rotor) centred at x,y.
+function lwzPump(id, e, x, y, r = 14) {
+  const a = r * 0.6;
+  return `<g id="${id}" data-e="${e}" class="v">
+    <circle class="unit" cx="${x}" cy="${y}" r="${r}"/>
+    <g class="rotor"><path d="M${x - a},${y} h${2 * a} M${x},${y - a} v${2 * a}" stroke="var(--primary-text-color)" stroke-width="3" stroke-linecap="round"/></g>
+  </g>`;
+}
+
+// A zig-zag coil starting at x,y going down.
+function lwzCoil(x, y, w, turns, pitch) {
+  let d = "";
+  for (let i = 0; i < turns; i++) d += ` l${w},${pitch / 2} l${-w},${pitch / 2}`;
+  return d;
+}
+
+// ---------- card -------------------------------------------------------------
+
+class LWZSchematicCard extends HTMLElement {
+  setConfig(config) {
+    this._config = {
+      title: "LWZ heat pump",
+      solar: true,
+      fireplace: true,
+      preheat_tank: false,
+      ventilation: true,
+      fire_mix_limit: LWZ_FIRE_MIX_LIMIT,
+      ...config,
+      entities: { ...LWZ_DEFAULT_ENTITIES, ...(config.entities || {}) },
+      house_labels: { upper: "Upstairs", ground: "Salon", ...(config.house_labels || {}) },
+    };
+    this.style.setProperty("--lwz-min-width", `${Number(this._config.min_width ?? 960)}px`);
+    this._built = false;
+    if (this._hass) this._update();
+  }
+
+  static getStubConfig() {
+    return { title: "LWZ heat pump" };
+  }
+
+  getCardSize() {
+    return 10;
+  }
+
+  getGridOptions() {
+    return { columns: "full", min_columns: 12, rows: "auto" };
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+
+  // ---------- state access ----------
+  _st(key) {
+    const id = this._config.entities[key];
+    return id && this._hass ? this._hass.states[id] : undefined;
+  }
+  _num(key) {
+    const s = this._st(key);
+    if (!s) return null;
+    const v = parseFloat(s.state);
+    return Number.isNaN(v) ? null : v;
+  }
+  _on(key) {
+    const s = this._st(key);
+    return !!s && (s.state === "on" || s.state === "active");
+  }
+  _str(key) {
+    const s = this._st(key);
+    return s && s.state !== "unavailable" && s.state !== "unknown" ? s.state : null;
+  }
+
+  // ---------- build ----------
+  _build() {
+    const c = this._config;
+    const hide = (flag) => (flag ? "" : "hidden");
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+
+    const fins = (x0, x1) =>
+      Array.from({ length: 21 }, (_, i) => `<line x1="${x0}" x2="${x1}" y1="${122 + i * 15}" y2="${122 + i * 15}" stroke="var(--divider-color, #999)" stroke-width="1.2"/>`).join("");
+
+    // DHW coil: enters the cylinder from the left at y 330, 5 turns down, leaves at y 455
+    const coil = `M780,220 V330 H830${lwzCoil(830, 330, 60, 5, 24)} V455 H790 V520`;
+
+    this.shadowRoot.innerHTML = `
+<style>${LWZ_CSS}</style>
+<ha-card>
+<div class="wrap"><svg viewBox="0 0 1440 690" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="lwzArrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--secondary-text-color)"/></marker>
+    <marker id="lwzArrowHot" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="hsl(20,85%,55%)"/></marker>
+    <linearGradient id="lwzTank" x1="0" y1="0" x2="0" y2="1">
+      <stop id="tankTop" offset="0" stop-color="#888"/>
+      <stop id="tankBot" offset="1" stop-color="#888"/>
+    </linearGradient>
+    <linearGradient id="lwzFire" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#ff3d00"/><stop offset=".6" stop-color="#ff9100"/><stop offset="1" stop-color="#ffd54f"/>
+    </linearGradient>
+  </defs>
+
+  <!-- header -->
+  <text class="title" x="20" y="38">${c.title}</text>
+  <text id="chips" class="chip" x="1420" y="36" text-anchor="end"></text>
+  <text id="statusline" class="ts" x="20" y="62"></text>
+
+  <!-- outside -->
+  <rect class="box" x="16" y="90" width="158" height="200" rx="12"/>
+  <text class="tl" x="95" y="116" text-anchor="middle">Outside</text>
+  ${lwzVal("outside", 95, 162, "tbb")}
+  ${lwzVal("outside_f", 95, 186, "ts")}
+  <g id="airg">
+    <path class="air" d="M130,220 H192"/><path class="air" d="M130,248 H192"/><path class="air" d="M130,276 H192"/>
+  </g>
+  <text class="ts" x="30" y="252">air</text>
+
+  <!-- ventilation -->
+  <g class="${hide(c.ventilation)}">
+    <rect class="box" x="16" y="305" width="158" height="118" rx="12"/>
+    <text class="tl" x="95" y="330" text-anchor="middle">Ventilation</text>
+    <text class="ts" x="30" y="356">main</text>${lwzVal("fan_main", 160, 356, "t", "end")}
+    <text class="ts" x="30" y="380">supply</text>${lwzVal("fan_in", 160, 380, "t", "end")}
+    <text class="ts" x="30" y="404">exhaust</text>${lwzVal("fan_out", 160, 404, "t", "end")}
+  </g>
+
+  <!-- refrigerant pipes -->
+  ${lwzPipe("p_suction", "M250,125 H310 V170 H360")}
+  ${lwzPipe("p_hotgas", "M460,170 H520 V125 H570")}
+  ${lwzPipe("p_liquid", "M570,405 H468")}
+  ${lwzPipe("p_exp", "M412,405 H250")}
+
+  <!-- evaporator -->
+  <text class="tl" x="225" y="100" text-anchor="middle">Evaporator</text>
+  <rect class="unit" x="200" y="110" width="50" height="320" rx="6"/>
+  ${fins(200, 250)}
+  <rect id="evapTint" x="200" y="110" width="50" height="320" rx="6" fill="#4af" opacity=".15"/>
+  ${lwzVal("evap", 225, 456, "t")}
+  ${lwzVal("p_nd", 225, 476, "ts")}
+  <text id="defrostTxt" class="t defrost-on hidden" x="225" y="270" text-anchor="middle" fill="#29b6f6" transform="rotate(-90 225 270)">❄ DEFROST</text>
+
+  <!-- compressor -->
+  <text class="tl" x="410" y="104" text-anchor="middle">Compressor</text>
+  <g id="compg" data-e="compressor" class="v"><title>compressor</title>
+    <circle class="unit" cx="410" cy="170" r="50"/>
+    <g class="rotor">
+      <circle cx="410" cy="170" r="32" fill="none" stroke="var(--secondary-text-color)" stroke-width="2" stroke-dasharray="6 5"/>
+      <path d="M410,170 L410,142 M410,170 L434,184 M410,170 L386,184" stroke="var(--primary-text-color)" stroke-width="5" stroke-linecap="round"/>
+    </g>
+    <circle id="compLed" cx="452" cy="132" r="7" fill="#777"/>
+  </g>
+  <text class="ts" x="410" y="245" text-anchor="middle">hot gas</text>
+  ${lwzVal("hot_gas", 410, 266, "t")}
+  ${lwzVal("pel_c", 410, 290, "t", "middle", "pel")}
+
+  <!-- expansion valve -->
+  <path d="M412,392 L468,418 L468,392 L412,418 Z" class="unit"/>
+  <text class="ts" x="440" y="442" text-anchor="middle">expansion</text>
+
+  <!-- condenser -->
+  <text class="tl" x="595" y="100" text-anchor="middle">Condenser</text>
+  <rect class="unit" x="570" y="110" width="50" height="320" rx="6"/>
+  ${fins(570, 620)}
+  <rect id="condTint" x="570" y="110" width="50" height="320" rx="6" fill="#f64" opacity=".15"/>
+  ${lwzVal("condenser", 595, 456, "t")}
+  ${lwzVal("p_hd", 595, 476, "ts")}
+
+  <!-- ===== water side ===== -->
+  <!-- heating flow: node -> circulation pump -> riser -> floors -->
+  ${lwzPipe("w_cond", "M620,140 H660")}
+  ${lwzPipe("w_boost", "M720,140 H780")}
+  ${lwzPipe("w_hc0", "M780,140 H831")}
+  ${lwzPipe("w_hc", "M859,140 H975 V615")}
+  ${lwzPipe("w_up", "M975,365 H1400 V379")}
+  ${lwzPipe("w_gr", "M975,615 H1400 V629")}
+  <!-- heating return: floors -> riser -> main -> solar HX -> condenser -->
+  ${lwzPipe("w_ret_up", "M1400,379 H950 V520", { gap: true })}
+  ${lwzPipe("w_ret_gr", "M1400,629 H950 V520", { gap: true })}
+  ${lwzPipe("w_ret", "M950,520 H760")}
+  ${lwzPipe("w_ret2", "M700,520 H645 V410 H620")}
+  <!-- DHW coil branch -->
+  ${lwzPipe("w_coil0", "M780,140 V188")}
+  <!-- cylinder -->
+  <text class="tl" x="865" y="222" text-anchor="middle">Hot water 200 l</text>
+  <rect x="800" y="230" width="130" height="240" rx="24" fill="url(#lwzTank)" opacity=".35"/>
+  <rect class="outline" x="800" y="230" width="130" height="240" rx="24"/>
+  ${lwzPipe("w_coil", coil)}
+  ${lwzVal("dhw", 865, 280, "tb")}
+  ${lwzVal("dhw_set", 865, 300, "ts")}
+  ${lwzVal("dhw_op_mode", 865, 316, "ts", "middle")}
+  ${lwzPipe("w_dhwout", "M865,230 V196", { thin: true })}
+  <text class="ts" x="878" y="200">DHW</text>
+
+  ${lwzPump("pump20", "hc_pump", 845, 140)}
+  <text class="ts" x="845" y="122" text-anchor="middle">HC pump</text>
+  ${lwzPump("pump17", "dhw_pump", 780, 204)}
+  <text class="ts" x="766" y="236" text-anchor="end">DHW pump</text>
+  ${lwzVal("flow", 760, 186, "t", "end")}
+  <text class="ts" x="760" y="168" text-anchor="end">flow</text>
+  ${lwzVal("ret", 694, 552, "t", "end")}
+  <text class="ts" x="694" y="570" text-anchor="end">return</text>
+
+  <!-- booster heater -->
+  <text class="tl" x="690" y="102" text-anchor="middle">Booster</text>
+  <rect class="unit" x="660" y="112" width="60" height="56" rx="6"/>
+  <rect id="b1" data-e="boost1" class="v" x="670" y="122" width="10" height="36" rx="2" fill="#777"/>
+  <rect id="b2" data-e="boost2" class="v" x="685" y="122" width="10" height="36" rx="2" fill="#777"/>
+  <rect id="b3" data-e="boost3" class="v" x="700" y="122" width="10" height="36" rx="2" fill="#777"/>
+
+  <!-- solar -->
+  <g class="${hide(c.solar)}">
+    ${lwzPipe("s_loop", "M712,535 V594 M748,535 V594", { thin: true })}
+    <rect class="unit" x="700" y="505" width="60" height="30" rx="4"/>
+    <text class="ts" x="730" y="525" text-anchor="middle">solar</text>
+    <path class="unit" d="M650,640 L688,592 L790,592 L752,640 Z"/>
+    <path d="M672,640 L710,592 M697,640 L735,592 M722,640 L760,592" stroke="var(--secondary-text-color)" stroke-width="1.2"/>
+    <circle id="solarLed" data-e="solar_pump" class="v" cx="772" cy="566" r="7" fill="#777"/>
+    ${lwzVal("collector", 720, 662, "t", "middle")}
+    <text id="solarTxt" class="ts" x="720" y="678" text-anchor="middle">collectors</text>
+  </g>
+  <g class="${hide(!c.solar)}">${lwzPipe("w_ret_ns", "M760,520 H700")}</g>
+
+  <!-- DHW preheat tank (fireplace surplus), cold water line -->
+  <g class="${hide(c.preheat_tank)}">
+    ${lwzPipe("w_cold", "M865,548 V470", { thin: true, gap: true })}
+    <rect id="preTank" x="815" y="548" width="100" height="104" rx="16" fill="#888" opacity=".25"/>
+    <rect class="outline" x="815" y="548" width="100" height="104" rx="16"/>
+    <text class="tl" x="865" y="596" text-anchor="middle">preheat</text>
+    <text class="ts" x="865" y="612" text-anchor="middle">200 l</text>
+    ${lwzVal("preheat", 865, 636, "ts")}
+    ${lwzPipe("w_mains", "M865,680 V652", { thin: true })}
+    <text class="ts" x="878" y="676">cold water</text>
+    ${lwzPipe("f_pre", "M1300,558 H915 M915,578 H1300", { thin: true, gap: true })}
+  </g>
+
+  <!-- house -->
+  <path class="outline" d="M990,150 L1210,92 L1430,150"/>
+  <rect class="outline" x="1000" y="148" width="420" height="500"/>
+  <line x1="1000" x2="1420" y1="392" y2="392" stroke="var(--secondary-text-color)" stroke-width="2"/>
+  <text class="ts" x="1210" y="140" text-anchor="middle">indoor avg <tspan id="v_feels" data-e="feels" class="v" fill="var(--primary-text-color)">--</tspan></text>
+  <text class="tl" x="1015" y="182">${c.house_labels.upper}</text>
+  ${lwzVal("upper", 1015, 220, "tbb", "start")}
+  <text class="ts" x="1230" y="182">LWZ room sensor</text>
+  ${lwzVal("rc", 1230, 202, "t", "start")}
+  <text class="ts" x="1230" y="232">room setpoint</text>
+  ${lwzVal("room_set", 1230, 252, "t", "start")}
+  <text class="tl" x="1015" y="422">${c.house_labels.ground}</text>
+  ${lwzVal("ground", 1015, 460, "tbb", "start")}
+
+  <!-- fireplace -->
+  <g id="fireg" class="fireoff ${hide(c.fireplace)}">
+    <path class="hotair" d="M1400,560 V300"/>
+    <text class="ts" x="1405" y="290" text-anchor="end" id="fanTxt" data-e="fire_fan" style="cursor:pointer">fan</text>
+    ${lwzPipe("f_out", "M1340,510 V485 H975")}
+    ${lwzPipe("f_ret", "M950,540 H1300", { gap: true })}
+    <path class="unit" d="M1208,475 L1232,495 L1232,475 L1208,495 Z"/>
+    <text class="ts" x="1220" y="468" text-anchor="middle" id="mixTxt">mix</text>
+    ${lwzPump("firePumpG", "fire_pump", 1340, 498, 11)}
+    <rect class="unit" x="1300" y="510" width="80" height="92" rx="4"/>
+    <rect x="1310" y="538" width="60" height="56" rx="3" fill="#222" opacity=".85"/>
+    <g data-e="fire_burning" class="v">
+      <path class="flame"    d="M1327,594 C1319,578 1331,568 1327,552 C1339,564 1343,580 1335,594 Z" fill="url(#lwzFire)"/>
+      <path class="flame f2" d="M1337,594 C1331,574 1347,564 1343,546 C1359,562 1359,580 1351,594 Z" fill="url(#lwzFire)"/>
+      <path class="flame f3" d="M1349,594 C1347,580 1359,572 1357,558 C1367,570 1367,584 1361,594 Z" fill="url(#lwzFire)"/>
+    </g>
+    ${lwzVal("fire_water", 1340, 530, "ts", "middle")}
+  </g>
+
+  <!-- stats panel -->
+  <rect class="box" x="16" y="505" width="606" height="168" rx="12"/>
+  <text class="tl" x="32" y="530">Now</text>
+  <text class="ts" x="32" y="555">electric</text>${lwzVal("pel", 160, 555, "t", "end")}
+  <text class="ts" x="32" y="579">heat</text>${lwzVal("qc", 160, 579, "t", "end")}
+  <text class="ts" x="32" y="603">COP</text><text id="v_cop" class="t" x="160" y="603" text-anchor="end">--</text>
+  <text id="v_mode" class="t" x="32" y="652" font-weight="500">--</text>
+
+  <text class="tl" x="184" y="530">Heating today</text>
+  <text class="ts" x="184" y="555">electric</text>${lwzVal("el_hc_day", 312, 555, "t", "end")}
+  <text class="ts" x="184" y="579">heat</text>${lwzVal("heat_hc_day", 312, 579, "t", "end")}
+  <text class="ts" x="184" y="603">COP</text><text id="v_cop_hc" class="t" x="312" y="603" text-anchor="end">--</text>
+  <text class="ts" x="184" y="627">recovered</text>${lwzVal("recovered_day", 312, 627, "t", "end")}
+
+  <text class="tl" x="334" y="530">DHW today</text>
+  <text class="ts" x="334" y="555">electric</text>${lwzVal("el_dhw_day", 452, 555, "t", "end")}
+  <text class="ts" x="334" y="579">heat</text>${lwzVal("heat_dhw_day", 452, 579, "t", "end")}
+  <text class="ts" x="334" y="603">COP</text><text id="v_cop_dhw" class="t" x="452" y="603" text-anchor="end">--</text>
+
+  <text class="tl" x="474" y="530">Curve</text>
+  <text class="ts" x="474" y="555">flow target</text>${lwzVal("heat_set", 606, 555, "t", "end")}
+  <text class="ts" x="474" y="579">flow actual</text>${lwzVal("heat_temp", 606, 579, "t", "end")}
+  <text class="ts" x="474" y="603">integral</text>${lwzVal("integral", 606, 603, "t", "end")}
+  <g class="${hide(c.fireplace)}">
+    <text class="ts" x="474" y="627">logs today</text><text id="v_logs" class="t v" data-e="logs_today" x="606" y="627" text-anchor="end">--</text>
+  </g>
+  <text id="updated" class="ts" x="606" y="652" text-anchor="end" opacity=".7"></text>
+</svg></div>
+</ha-card>`;
+
+    // more-info on click
+    this.shadowRoot.querySelectorAll("[data-e]").forEach((el) => {
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const entityId = this._config.entities[el.dataset.e];
+        if (!entityId) return;
+        this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId } }));
+      });
+    });
+    this._built = true;
+  }
+
+  // ---------- update ----------
+  _setText(k, text) {
+    const el = this.shadowRoot.getElementById(`v_${k}`);
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+  _fmt(key, digits = 1, unitOverride) {
+    const s = this._st(key);
+    if (!s) return "--";
+    const v = parseFloat(s.state);
+    if (Number.isNaN(v)) return s.state === "unavailable" || s.state === "unknown" ? "--" : s.state;
+    const u = unitOverride !== undefined ? unitOverride : (s.attributes.unit_of_measurement || "");
+    return `${v.toFixed(digits)}${u ? (u === "%" ? "" : " ") + u : ""}`;
+  }
+  _kwh(key) {
+    const v = this._num(key);
+    if (v === null) return "--";
+    const u = (this._st(key).attributes.unit_of_measurement || "").toLowerCase();
+    const kwh = u === "wh" ? v / 1000 : v;
+    return `${kwh.toFixed(1)} kWh`;
+  }
+  // flowing: animate; temp: colour (null -> grey/stale)
+  _pipe(id, temp, flowing) {
+    const g = this.shadowRoot.getElementById(id);
+    if (!g) return;
+    const col = lwzTempColor(temp);
+    g.classList.toggle("stale", col === null);
+    if (col) g.querySelectorAll(".pipe").forEach((p) => p.setAttribute("stroke", col));
+    g.classList.toggle("flowing", !!flowing);
+  }
+
+  _update() {
+    if (!this._config || !this._hass) return;
+    if (!this._built) this._build();
+    const $ = (id) => this.shadowRoot.getElementById(id);
+    const c = this._config;
+
+    const comp = this._on("compressor");
+    const defrost = this._on("defrost");
+    const dhwMode = this._on("dhw_mode");
+    const hcMode = this._on("hc_mode");
+    const hcPump = this._on("hc_pump") || this._on("hc_pump2");
+    const dhwPump = this._on("dhw_pump") || (comp && dhwMode);
+    const boost = [this._on("boost1"), this._on("boost2"), this._on("boost3")];
+    const fans = ["fan_main", "fan_in", "fan_out"].map((k) => this._num(k) || 0);
+    const solarPump = c.solar && this._on("solar_pump");
+    const firePump = c.fireplace && this._on("fire_pump");
+    const burning = c.fireplace && (firePump || this._on("fire_burning") || this._on("fire_hold"));
+    const fireFan = this._on("fire_fan");
+
+    const tEvap = this._num("evap");
+    const tHot = this._num("hot_gas");
+    const tCond = this._num("condenser");
+    const tFlow = this._num("flow");
+    const tRet = this._num("ret");
+    const tDhw = this._num("dhw");
+    const tColl = this._num("collector");
+    const tFire = this._num("fire_water");
+    const tPre = this._num("preheat");
+    const mixLimit = c.fire_mix_limit;
+
+    // --- texts
+    this._setText("outside", this._fmt("outside"));
+    const of = this._num("outside_f");
+    this._setText("outside_f", of === null ? "" : `filtered ${of.toFixed(1)} °C`);
+    this._setText("fan_main", this._fmt("fan_main", 0, "%"));
+    this._setText("fan_in", this._fmt("fan_in", 0, "%"));
+    this._setText("fan_out", this._fmt("fan_out", 0, "%"));
+    this._setText("evap", this._fmt("evap"));
+    this._setText("p_nd", `LP ${this._fmt("p_nd", 1)}`);
+    this._setText("condenser", this._fmt("condenser"));
+    this._setText("p_hd", `HP ${this._fmt("p_hd", 1)}`);
+    this._setText("hot_gas", this._fmt("hot_gas"));
+    this._setText("pel_c", comp ? this._fmt("pel", 0) : "off");
+    this._setText("flow", this._fmt("flow"));
+    this._setText("ret", this._fmt("ret"));
+    this._setText("dhw", this._fmt("dhw"));
+    this._setText("dhw_set", `set ${this._fmt("dhw_set")}`);
+    this._setText("dhw_op_mode", this._str("dhw_op_mode") || "");
+    this._setText("collector", this._fmt("collector"));
+    this._setText("preheat", this._st("preheat") ? this._fmt("preheat") : "no sensor");
+    this._setText("feels", this._fmt("feels"));
+    this._setText("upper", this._fmt("upper"));
+    this._setText("ground", this._fmt("ground"));
+    this._setText("rc", this._fmt("rc"));
+    this._setText("room_set", this._fmt("room_set"));
+    this._setText("fire_water", this._fmt("fire_water"));
+    this._setText("pel", this._fmt("pel", 0));
+    this._setText("qc", this._fmt("qc", 0));
+    this._setText("el_hc_day", this._kwh("el_hc_day"));
+    this._setText("heat_hc_day", this._kwh("heat_hc_day"));
+    this._setText("el_dhw_day", this._kwh("el_dhw_day"));
+    this._setText("heat_dhw_day", this._kwh("heat_dhw_day"));
+    this._setText("recovered_day", this._kwh("recovered_day"));
+    this._setText("heat_set", this._fmt("heat_set"));
+    this._setText("heat_temp", this._fmt("heat_temp"));
+    this._setText("integral", this._fmt("integral", 0));
+    const logs = this._num("logs_today"), lfc = this._num("logs_fc");
+    this._setText("logs", `${logs === null ? "--" : logs}${lfc === null ? "" : ` / ~${lfc}`}`);
+    $("solarTxt").textContent = solarPump ? "solar pump on" : "collectors";
+    $("solarLed").setAttribute("fill", solarPump ? "#66bb6a" : "#777");
+    $("mixTxt").textContent = `mix ≤${mixLimit}°`;
+
+    const cop = (q, p) => (q !== null && p !== null && p > 0 && q > 0 ? (q / p).toFixed(1) : "--");
+    this._setText("cop", defrost ? "defrost" : cop(this._num("qc"), comp ? this._num("pel") : null));
+    this._setText("cop_hc", cop(this._num("heat_hc_day"), this._num("el_hc_day")));
+    this._setText("cop_dhw", cop(this._num("heat_dhw_day"), this._num("el_dhw_day")));
+
+    let mode = "idle";
+    if (defrost) mode = "defrost";
+    else if (comp && dhwMode) mode = "heating hot water";
+    else if (comp) mode = "heating floors";
+    else if (hcPump) mode = "circulating";
+    if (burning) mode += " · fire";
+    if (solarPump) mode += " · solar";
+    this._setText("mode", mode);
+
+    // header chips
+    const chips = [];
+    const chip = (txt, col) => `<tspan dx="14" fill="${col}">● </tspan><tspan fill="var(--primary-text-color)">${txt}</tspan>`;
+    const season = this._str("season");
+    if (season) chips.push(chip(season, season === "winter" ? "#4fc3f7" : "#ffb300"));
+    const hcm = this._str("hc_op_mode");
+    if (hcm) chips.push(chip(`HC ${hcm}`, "#90a4ae"));
+    const opm = this._str("op_mode");
+    if (opm) chips.push(chip(opm, "#90a4ae"));
+    if (this._st("evu")) chips.push(chip(this._on("evu") ? "EVU ok" : "EVU blocked", this._on("evu") ? "#66bb6a" : "#ef5350"));
+    const nf = this._num("faults");
+    if (nf !== null) chips.push(chip(nf > 0 ? `${nf} fault(s)` : "no faults", nf > 0 ? "#ef5350" : "#66bb6a"));
+    const chipsEl = $("chips");
+    const chipsHtml = chips.join("");
+    if (chipsEl.innerHTML !== chipsHtml) chipsEl.innerHTML = chipsHtml;
+
+    const status = [];
+    status.push(comp ? `compressor on (${dhwMode ? "DHW" : hcMode ? "heating" : "—"})` : "compressor off");
+    if (boost.some(Boolean)) status.push(`booster stage ${boost.lastIndexOf(true) + 1}`);
+    if (defrost) status.push("defrosting");
+    if (this._on("ice")) status.push("ice monitor!");
+    if (burning) status.push(firePump ? "fireplace pump running" : "fireplace burning");
+    if (solarPump) status.push("solar pump running");
+    $("statusline").textContent = status.join("  ·  ");
+
+    // --- refrigerant loop
+    this._pipe("p_suction", tEvap, comp);
+    this._pipe("p_hotgas", tHot, comp);
+    this._pipe("p_liquid", tCond, comp);
+    this._pipe("p_exp", tEvap === null ? null : tEvap - 4, comp);
+    $("compg").classList.toggle("running", comp);
+    $("compLed").setAttribute("fill", comp ? "#66bb6a" : "#777");
+    $("evapTint").setAttribute("fill", lwzTempColor(tEvap) || "#888");
+    $("condTint").setAttribute("fill", lwzTempColor(tCond) || "#888");
+    $("defrostTxt").classList.toggle("hidden", !defrost);
+    $("airg").classList.toggle("airflow", comp || fans.some((f) => f > 0));
+
+    // --- water side
+    // The flow sensor (B2) sits on the shared riser, so it describes
+    // whichever branch is circulating: floors (pump 20) or coil (pump 17).
+    const coilOnly = dhwPump && !hcPump;
+    const anyLwz = hcPump || dhwPump;
+    this._pipe("w_cond", tFlow, anyLwz);
+    this._pipe("w_boost", tFlow, anyLwz);
+    this._pipe("w_hc0", coilOnly ? null : tFlow, hcPump);
+    this._pipe("w_coil0", dhwPump ? tFlow : null, dhwPump);
+    this._pipe("w_coil", dhwPump ? tFlow : tDhw, dhwPump);
+    $("pump20").classList.toggle("running", hcPump);
+    $("pump17").classList.toggle("running", dhwPump);
+
+    // Floor circuit: driven by pump 20 and/or by the fireplace injecting
+    // through its mixing valve (capped at fire_mix_limit).
+    const fireFloor = firePump && tFire !== null ? Math.min(tFire, mixLimit) : null;
+    let floorFlowT = null, floorRetT = null;
+    if (hcPump) { floorFlowT = fireFloor !== null ? Math.max(tFlow ?? 0, fireFloor) : tFlow; floorRetT = tRet; }
+    else if (firePump) { floorFlowT = fireFloor; floorRetT = null; }
+    const floorFlowing = hcPump || firePump;
+    // riser between pump 20 and the floors
+    this._pipe("w_hc", coilOnly && !firePump ? null : (hcPump ? tFlow : floorFlowT), floorFlowing);
+    for (const id of ["w_up", "w_gr"]) this._pipe(id, coilOnly && !firePump ? null : floorFlowT, floorFlowing);
+    for (const id of ["w_ret_up", "w_ret_gr"]) this._pipe(id, coilOnly && !firePump ? null : floorRetT, floorFlowing);
+    // common return to condenser (through the solar exchanger)
+    const retT = anyLwz ? tRet : null;
+    this._pipe("w_ret", retT, anyLwz);
+    this._pipe("w_ret2", retT, anyLwz);
+    this._pipe("w_ret_ns", retT, anyLwz);
+    this._pipe("s_loop", tColl, solarPump);
+    this._pipe("w_dhwout", tDhw, false);
+
+    boost.forEach((b, i) => {
+      const r = $(`b${i + 1}`);
+      r.setAttribute("fill", b ? "#ff7043" : "#777");
+      r.classList.toggle("on-glow", b);
+    });
+
+    // DHW cylinder gradient: top = dhw temp, bottom cooler
+    $("tankTop").setAttribute("stop-color", lwzTempColor(tDhw) || "#888");
+    $("tankBot").setAttribute("stop-color", lwzTempColor(tDhw === null ? null : tDhw - 12) || "#888");
+
+    // preheat tank & cold water
+    $("preTank").setAttribute("fill", lwzTempColor(tPre) || "#888");
+    this._pipe("w_cold", tPre, false);
+    this._pipe("w_mains", 10, false);
+    this._pipe("f_pre", tPre === null ? null : tPre, false);
+
+    // fireplace
+    const fireg = $("fireg");
+    fireg.classList.toggle("burning", burning);
+    fireg.classList.toggle("fireoff", !burning);
+    fireg.classList.toggle("fanon", fireFan);
+    $("firePumpG").classList.toggle("running", firePump);
+    $("fanTxt").textContent = fireFan ? "fan on" : "fan off";
+    this._pipe("f_out", firePump ? tFire : (tFire !== null ? tFire : null), firePump);
+    this._pipe("f_ret", firePump ? (tRet ?? null) : null, firePump);
+
+    const last = this._st("flow");
+    if (last) {
+      const lang = this._hass.locale?.language || this._hass.language || undefined;
+      $("updated").textContent = `LWZ data: ${new Date(last.last_updated).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })}`;
+    }
+  }
+}
+
+customElements.define("lwz-schematic-card", LWZSchematicCard);
+
+window.customCards = window.customCards || [];
+window.customCards.push({
+  type: "lwz-schematic-card",
+  name: "LWZ Schematic Card",
+  description: "Animated system schematic of a Stiebel Eltron / Tecalor LWZ SOL heat pump with live sensor values.",
+  preview: false,
+});
