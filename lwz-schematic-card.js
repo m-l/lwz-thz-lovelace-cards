@@ -323,7 +323,7 @@ class LWZSchematicCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
 <style>${LWZ_CSS}</style>
 <ha-card>
-<div class="wrap"><svg viewBox="0 0 1465 732" xmlns="http://www.w3.org/2000/svg">
+<div class="wrap"><svg viewBox="0 0 1365 732" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="lwzArrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto">
       <path d="M0,0 L10,5 L0,10 z" fill="var(--secondary-text-color)"/></marker>
@@ -340,7 +340,7 @@ class LWZSchematicCard extends HTMLElement {
 
   <!-- header -->
   <text class="title" x="20" y="38">${c.title}</text>
-  <text id="chips" class="chip" x="1420" y="36" text-anchor="end"></text>
+  <text id="chips" class="chip" x="1345" y="36" text-anchor="end"></text>
   <text id="statusline" class="t" x="20" y="64"></text>
 
   <!-- outside -->
@@ -363,10 +363,10 @@ class LWZSchematicCard extends HTMLElement {
   </g>
 
   <!-- refrigerant pipes -->
-  ${lwzPipe("p_suction", "M250,125 H310 V170 H360")}
-  ${lwzPipe("p_hotgas", "M460,170 H520 V125 H570")}
-  ${lwzPipe("p_liquid", "M570,405 H468")}
-  ${lwzPipe("p_exp", "M412,405 H250")}
+  ${lwzPipe("p_suction", "M250,125 H285 V170 H310")}
+  ${lwzPipe("p_hotgas", "M410,170 H440 V125 H470")}
+  ${lwzPipe("p_liquid", "M470,405 H418")}
+  ${lwzPipe("p_exp", "M362,405 H250")}
 
   <!-- evaporator -->
   <text class="tl" x="225" y="100" text-anchor="middle">Evaporator</text>
@@ -377,6 +377,7 @@ class LWZSchematicCard extends HTMLElement {
   ${lwzVal("p_nd", 225, 476, "ts")}
   <text id="defrostTxt" class="t defrost-on hidden" x="225" y="270" text-anchor="middle" fill="#29b6f6" transform="rotate(-90 225 270)">❄ DEFROST</text>
 
+  <g transform="translate(-50,0)">
   <!-- compressor -->
   <text class="tl" x="410" y="104" text-anchor="middle">Compressor</text>
   <g id="compg" data-e="compressor" class="v"><title>compressor</title>
@@ -396,6 +397,10 @@ class LWZSchematicCard extends HTMLElement {
   <path d="M412,392 L468,418 L468,392 L412,418 Z" class="unit"/>
   <text class="ts" x="440" y="442" text-anchor="middle">expansion</text>
 
+  </g>
+
+  <!-- everything from the condenser rightwards: shifted 100 left -->
+  <g transform="translate(-100,0)">
   <!-- condenser -->
   <text class="tl" x="595" y="100" text-anchor="middle">Condenser</text>
   <rect class="unit" x="570" y="110" width="50" height="320" rx="6"/>
@@ -417,10 +422,10 @@ class LWZSchematicCard extends HTMLElement {
   <!-- heating return: floors -> riser -> main -> solar HX -> condenser -->
   ${lwzPipe("w_ret_up", "M1400,379 H950 V540", { gap: true })}
   ${lwzPipe("w_ret_gr", "M1400,629 H950 V540", { gap: true })}
-  ${lwzPipe("w_ret_j", "M950,540 V520")}
-  ${lwzPipe("w_ret_hc", "M950,520 H790")}
-  ${lwzPipe("w_ret", "M790,520 H760")}
-  ${lwzPipe("w_ret2", "M700,520 H645 V410 H620")}
+  ${lwzPipe("w_ret_j", "M950,540 V500")}
+  ${lwzPipe("w_ret_hc", "M950,500 H790 V455")}
+  ${lwzPipe("w_ret", "M790,455 V410 H775")}
+  ${lwzPipe("w_ret2", "M715,410 H620")}
   <!-- DHW coil branch -->
   ${lwzPipe("w_coil0", "M780,140 V188")}
   <!-- cylinder -->
@@ -428,7 +433,7 @@ class LWZSchematicCard extends HTMLElement {
   <rect x="800" y="230" width="130" height="240" rx="24" fill="url(#lwzTank)" opacity=".35"/>
   <rect class="outline" x="800" y="230" width="130" height="240" rx="24"/>
   ${lwzPipe("w_coil", coil)}
-  ${lwzPipe("w_coil_ret", "M830,455 H790 V520")}
+  ${lwzPipe("w_coil_ret", "M830,455 H790")}
   ${lwzVal("dhw", 865, 280, "tb")}
   ${lwzVal("dhw_set", 865, 300, "ts")}
   ${lwzVal("dhw_op_mode", 865, 316, "ts", "middle")}
@@ -445,8 +450,8 @@ class LWZSchematicCard extends HTMLElement {
   <text class="ts" x="766" y="236" text-anchor="end">DHW pump</text>
   ${lwzVal("flow", 760, 186, "t", "end")}
   <text class="ts" x="760" y="168" text-anchor="end">flow</text>
-  ${lwzVal("ret", 694, 552, "t", "end")}
-  <text class="ts" x="694" y="570" text-anchor="end">return</text>
+  <text class="ts" x="668" y="380" text-anchor="middle">return</text>
+  ${lwzVal("ret", 668, 399, "t", "middle")}
 
   <!-- booster heater -->
   <text class="tl" x="690" y="102" text-anchor="middle">Booster</text>
@@ -458,16 +463,16 @@ class LWZSchematicCard extends HTMLElement {
   <!-- solar: collectors on the roof, loop down outside the house to the
        solar heat exchanger in the return line -->
   <g class="${hide(c.solar)}">
-    ${lwzPipe("s_loop", "M1390,124 H1452 V724 H748 V535 M712,535 V712 H1440 V134 H1390", { thin: true })}
-    <rect class="unit" x="700" y="505" width="60" height="30" rx="4"/>
-    <text class="ts" x="730" y="525" text-anchor="middle">solar</text>
+    ${lwzPipe("s_loop", "M1390,124 H1452 V724 H760 V425 M730,425 V712 H1440 V134 H1390", { thin: true })}
+    <rect class="unit" x="715" y="395" width="60" height="30" rx="4"/>
+    <text class="ts" x="745" y="415" text-anchor="middle">solar</text>
     <path class="unit" d="M1250,96 L1390,133 L1390,119 L1250,82 Z"/>
     <path d="M1285,105 L1285,91 M1320,114 L1320,100 M1355,124 L1355,110" stroke="var(--secondary-text-color)" stroke-width="1.2"/>
     <circle id="solarLed" data-e="solar_pump" class="v" cx="1240" cy="80" r="6" fill="#777"/>
     ${lwzVal("collector", 1330, 86, "t", "middle")}
     <text id="solarTxt" class="ts" x="1330" y="68" text-anchor="middle">collectors</text>
   </g>
-  <g class="${hide(!c.solar)}">${lwzPipe("w_ret_ns", "M760,520 H700")}</g>
+  <g class="${hide(!c.solar)}">${lwzPipe("w_ret_ns", "M775,410 H715")}</g>
 
   <!-- DHW preheat tank (fireplace surplus), cold water line -->
   <g class="${hide(c.preheat_tank)}">
@@ -516,8 +521,10 @@ class LWZSchematicCard extends HTMLElement {
     ${lwzVal("fire_water", 1340, 530, "ts", "middle")}
   </g>
 
+  </g>
+
   <!-- stats panel -->
-  <rect class="box" x="16" y="505" width="606" height="168" rx="12"/>
+  <rect class="box" x="16" y="505" width="594" height="168" rx="12"/>
   <text class="tl" x="32" y="530">Now</text>
   <text class="ts" x="32" y="555">electric</text>${lwzVal("pel", 160, 555, "t", "end")}
   <text class="ts" x="32" y="579">heat</text>${lwzVal("qc", 160, 579, "t", "end")}
@@ -534,13 +541,13 @@ class LWZSchematicCard extends HTMLElement {
   <text class="ts" x="334" y="579">heat</text>${lwzVal("heat_dhw_day", 452, 579, "t", "end")}
   <text class="ts" x="334" y="603">COP</text><text id="v_cop_dhw" class="t" x="452" y="603" text-anchor="end">--</text>
 
-  <text class="tl" x="474" y="530">Curve</text>
-  <text class="ts" x="474" y="555">flow target</text>${lwzVal("heat_set", 606, 555, "t", "end")}
-  <text class="ts" x="474" y="579">flow actual</text>${lwzVal("heat_temp", 606, 579, "t", "end")}
+  <text class="tl" x="474" y="530">Flow temp</text>
+  <text class="ts" x="474" y="555">target</text>${lwzVal("heat_set", 594, 555, "t", "end")}
+  <text class="ts" x="474" y="579">actual</text>${lwzVal("heat_temp", 594, 579, "t", "end")}
   <g class="${hide(c.fireplace)}">
-    <text class="ts" x="474" y="603">logs today</text><text id="v_logs" class="t v" data-e="logs_today" x="606" y="603" text-anchor="end">--</text>
+    <text class="ts" x="474" y="603">logs today</text><text id="v_logs" class="t v" data-e="logs_today" x="594" y="603" text-anchor="end">--</text>
   </g>
-  <text id="updated" class="ts" x="606" y="652" text-anchor="end" opacity=".7"></text>
+  <text id="updated" class="ts" x="594" y="652" text-anchor="end" opacity=".7"></text>
 </svg></div>
 </ha-card>`;
 
