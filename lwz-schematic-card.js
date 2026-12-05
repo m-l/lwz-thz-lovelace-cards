@@ -490,8 +490,11 @@ class LWZSchematicCard extends HTMLElement {
        solar heat exchanger in the return line -->
   <g class="${hide(c.solar)}">
     ${lwzPipe("s_loop", "M1390,124 H1452 V724 H760 V425 M730,425 V712 H1440 V134 H1390", { thin: true })}
+    <!-- solar plate heat exchanger: collector fluid (zigzag) heats the heating return passing through the box -->
     <rect class="unit" x="715" y="395" width="60" height="30" rx="4"/>
-    <text class="ts" x="745" y="415" text-anchor="middle">solar</text>
+    <rect id="solarHxTint" x="715" y="395" width="60" height="30" rx="4" fill="#888" opacity=".3"/>
+    <path id="solarHxCoil" d="M730,425 V418 L736,401 L742,419 L748,401 L754,419 L760,401 V425" fill="none" stroke="#888" stroke-width="3" stroke-linejoin="round"/>
+    <text class="ts" x="745" y="388" text-anchor="middle">solar HX</text>
     ${lwzPump("solarPumpG", "solar_pump", 760, 590, 11)}
     <text class="ts" x="775" y="587">solar</text><text class="ts" x="775" y="601">pump</text>
     <path class="unit" d="M1250,96 L1390,133 L1390,119 L1250,82 Z"/>
@@ -710,6 +713,9 @@ class LWZSchematicCard extends HTMLElement {
     this._setText("logs", `${logs === null ? "--" : logs}${lfc === null ? "" : ` / ~${lfc}`}`);
     $("solarTxt").textContent = solarPump ? "solar pump on" : "collectors";
     $("solarPumpG").classList.toggle("running", solarPump);
+    $("solarHxCoil").setAttribute("stroke", lwzTempColor(tColl) || "#888");
+    $("solarHxCoil").setAttribute("opacity", solarPump ? "1" : ".45");
+    $("solarHxTint").setAttribute("fill", ((hcPump || dhwPump) && lwzTempColor(tRet)) || "#888");
     $("mixTxt").textContent = `mix ≤${mixLimit}°`;
 
     const cop = (q, p) => (q !== null && p !== null && p > 0 && q > 0 ? (q / p).toFixed(1) : "--");
