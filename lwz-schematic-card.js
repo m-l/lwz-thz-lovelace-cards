@@ -160,6 +160,11 @@ const LWZ_CSS = `
   .flowing .dash { opacity: 1; animation: lwzflow .9s linear infinite; }
   .flowing.rev .dash { animation-direction: reverse; }
   @keyframes lwzflow { to { stroke-dashoffset: -18; } }
+  /* refrigerant (R407C): narrower pipe, moving dashes instead of dots */
+  .ref .pipe { stroke-width: 6; }
+  .ref .dash { stroke-dasharray: 8 6; stroke-width: 2; }
+  .flowing.ref .dash { animation-name: lwzflowref; }
+  @keyframes lwzflowref { to { stroke-dashoffset: -14; } }
   .rotor { transform-box: fill-box; transform-origin: center; }
   .running .rotor { animation: lwzspin 1.1s linear infinite; }
   .running > circle.unit { fill: rgba(102,187,106,.35); stroke: #66bb6a; }
@@ -188,7 +193,7 @@ const LWZ_CSS = `
 
 // A pipe = optional gap stroke + coloured base + moving dash overlay.
 function lwzPipe(id, d, opts = {}) {
-  return `<g id="${id}" class="pipeg ${opts.thin ? "thin" : ""}">
+  return `<g id="${id}" class="pipeg ${opts.thin ? "thin" : ""} ${opts.ref ? "ref" : ""}">
     ${opts.gap ? `<path class="gap" d="${d}"/>` : ""}
     <path class="pipe" d="${d}"/>
     <path class="dash" d="${d}"/>
@@ -314,6 +319,13 @@ class LWZSchematicCard extends HTMLElement {
     const hide = (flag) => (flag ? "" : "hidden");
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
 
+    let condCoil = "M570,125 H582", cx = 582;
+    for (let y = 125; y < 405; y += 20) { cx = cx === 582 ? 610 : 582; condCoil += ` L${cx},${y + 20}`; }
+    condCoil += " H570";
+    let evapCoil = "M250,405 H204";
+    for (let i = 1; i <= 10; i++) evapCoil += ` V${405 - 28 * i} H${i === 10 ? 250 : (i % 2 ? 246 : 204)}`;
+    const evapFins = Array.from({ length: 8 }, (_, i) =>
+      `<line x1="${207 + i * 5.2}" x2="${207 + i * 5.2}" y1="114" y2="426" stroke="var(--divider-color, #999)" stroke-width="1"/>`).join("");
     const fins = (x0, x1) =>
       Array.from({ length: 21 }, (_, i) => `<line x1="${x0}" x2="${x1}" y1="${122 + i * 15}" y2="${122 + i * 15}" stroke="var(--divider-color, #999)" stroke-width="1.2"/>`).join("");
 
@@ -332,6 +344,15 @@ class LWZSchematicCard extends HTMLElement {
     <linearGradient id="lwzTank" x1="0" y1="0" x2="0" y2="1">
       <stop id="tankTop" offset="0" stop-color="#888"/>
       <stop id="tankBot" offset="1" stop-color="#888"/>
+    </linearGradient>
+    <linearGradient id="lwzEvapRef" gradientUnits="userSpaceOnUse" x1="0" y1="405" x2="0" y2="125">
+      <stop id="evapRIn" offset="0" stop-color="#888"/><stop id="evapROut" offset="1" stop-color="#888"/>
+    </linearGradient>
+    <linearGradient id="lwzCondRef" gradientUnits="userSpaceOnUse" x1="0" y1="125" x2="0" y2="405">
+      <stop id="condRTop" offset="0" stop-color="#888"/><stop id="condRBot" offset="1" stop-color="#888"/>
+    </linearGradient>
+    <linearGradient id="lwzCondWater" x1="0" y1="0" x2="0" y2="1">
+      <stop id="condWTop" offset="0" stop-color="#888"/><stop id="condWBot" offset="1" stop-color="#888"/>
     </linearGradient>
     <linearGradient id="lwzFire" x1="0" y1="1" x2="0" y2="0">
       <stop offset="0" stop-color="#ff3d00"/><stop offset=".6" stop-color="#ff9100"/><stop offset="1" stop-color="#ffd54f"/>
@@ -363,16 +384,19 @@ class LWZSchematicCard extends HTMLElement {
   </g>
 
   <!-- refrigerant pipes -->
-  ${lwzPipe("p_suction", "M250,125 H285 V170 H310")}
-  ${lwzPipe("p_hotgas", "M410,170 H440 V125 H470")}
-  ${lwzPipe("p_liquid", "M470,405 H418")}
-  ${lwzPipe("p_exp", "M362,405 H250")}
+  ${lwzPipe("p_suction", "M250,125 H285 V170 H310", { ref: true })}
+  ${lwzPipe("p_hotgas", "M410,170 H440 V125 H470", { ref: true })}
+  ${lwzPipe("p_liquid", "M470,405 H418", { ref: true })}
+  ${lwzPipe("p_exp", "M362,405 H250", { ref: true })}
 
   <!-- evaporator -->
   <text class="tl" x="225" y="100" text-anchor="middle">Evaporator</text>
   <rect class="unit" x="200" y="110" width="50" height="320" rx="6"/>
-  ${fins(200, 250)}
-  <rect id="evapTint" x="200" y="110" width="50" height="320" rx="6" fill="#4af" opacity=".15"/>
+  <!-- finned air coil: vertical fins across the airflow, refrigerant tube
+       snaking upwards from the expansion valve (bottom) to the compressor (top) -->
+  ${evapFins}
+  <rect id="evapTint" x="200" y="110" width="50" height="320" rx="6" fill="#bfe6ff" opacity="0"/>
+  <path id="evapCoil" d="${evapCoil}" fill="none" stroke="url(#lwzEvapRef)" stroke-width="4" stroke-linejoin="round"/>
   ${lwzVal("evap", 225, 456, "t")}
   ${lwzVal("p_nd", 225, 476, "ts")}
   <text id="defrostTxt" class="t defrost-on hidden" x="225" y="270" text-anchor="middle" fill="#29b6f6" transform="rotate(-90 225 270)">❄ DEFROST</text>
@@ -403,9 +427,11 @@ class LWZSchematicCard extends HTMLElement {
   <g transform="translate(-100,0)">
   <!-- condenser -->
   <text class="tl" x="595" y="100" text-anchor="middle">Condenser</text>
+  <!-- counterflow heat exchanger: refrigerant in at the top (hot gas), out at
+       the bottom (liquid); heating water in at the bottom (return), out at the top (flow) -->
   <rect class="unit" x="570" y="110" width="50" height="320" rx="6"/>
-  ${fins(570, 620)}
-  <rect id="condTint" x="570" y="110" width="50" height="320" rx="6" fill="#f64" opacity=".15"/>
+  <rect id="condTint" x="570" y="110" width="50" height="320" rx="6" fill="url(#lwzCondWater)" opacity=".3"/>
+  <path id="condCoil" d="${condCoil}" fill="none" stroke="url(#lwzCondRef)" stroke-width="4" stroke-linejoin="round"/>
   ${lwzVal("condenser", 595, 456, "t")}
   ${lwzVal("p_hd", 595, 476, "ts")}
 
@@ -549,6 +575,18 @@ class LWZSchematicCard extends HTMLElement {
     <text class="ts" x="474" y="603">logs today</text><text id="v_logs" class="t v" data-e="logs_today" x="594" y="603" text-anchor="end">--</text>
   </g>
   <text id="updated" class="ts" x="594" y="652" text-anchor="end" opacity=".7"></text>
+
+  <!-- legend -->
+  <g>
+    <path d="M24,700 H58" stroke="hsl(15,78%,50%)" stroke-width="6" stroke-linecap="round"/>
+    <path d="M24,700 H58" stroke="rgba(255,255,255,.75)" stroke-width="2" stroke-dasharray="8 6"/>
+    <text class="ts" x="66" y="704">refrigerant (R407C)</text>
+    <path d="M200,700 H234" stroke="hsl(130,78%,48%)" stroke-width="9" stroke-linecap="round"/>
+    <path d="M200,700 H234" stroke="rgba(255,255,255,.75)" stroke-width="3" stroke-dasharray="2 16" stroke-linecap="round"/>
+    <text class="ts" x="242" y="704">heating water</text>
+    <path d="M346,700 H380" stroke="var(--secondary-text-color)" stroke-width="3.5" stroke-linecap="round" opacity=".5"/>
+    <text class="ts" x="388" y="704">no flow</text>
+  </g>
 </svg></div>
 </ha-card>`;
 
@@ -720,8 +758,18 @@ class LWZSchematicCard extends HTMLElement {
     this._pipe("p_exp", tEvap === null ? null : tEvap - 4, comp, "ref");
     $("compg").classList.toggle("running", comp);
     $("compLed").setAttribute("fill", comp ? "#66bb6a" : "#777");
-    $("evapTint").setAttribute("fill", lwzTempColor(tEvap, "ref") || "#888");
-    $("condTint").setAttribute("fill", lwzTempColor(tCond, "ref") || "#888");
+    // evaporator: refrigerant enters below evaporating temperature, leaves as gas
+    $("evapRIn").setAttribute("stop-color", lwzTempColor(tEvap === null ? null : tEvap - 4, "ref") || "#888");
+    $("evapROut").setAttribute("stop-color", lwzTempColor(tEvap, "ref") || "#888");
+    $("evapCoil").setAttribute("opacity", comp ? "1" : ".45");
+    $("evapTint").setAttribute("opacity", defrost || this._on("ice") ? ".35" : "0");
+    // condenser: refrigerant coil hot gas -> liquid, water side return -> flow
+    $("condRTop").setAttribute("stop-color", lwzTempColor(tHot, "ref") || "#888");
+    $("condRBot").setAttribute("stop-color", lwzTempColor(tCond, "ref") || "#888");
+    $("condCoil").setAttribute("opacity", comp ? "1" : ".45");
+    const lwzWater = hcPump || dhwPump;
+    $("condWTop").setAttribute("stop-color", (lwzWater && lwzTempColor(tFlow)) || "#888");
+    $("condWBot").setAttribute("stop-color", (lwzWater && lwzTempColor(tRet)) || "#888");
     $("defrostTxt").classList.toggle("hidden", !defrost);
     // Air through the evaporator is moved by the expelled-air (heat pump) fan;
     // the supply/extract fans only drive the ventilation side.
