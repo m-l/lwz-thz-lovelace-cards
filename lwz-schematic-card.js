@@ -413,6 +413,7 @@ class LWZSchematicCard extends HTMLElement {
   ${evapFins}
   <rect id="evapTint" x="200" y="110" width="50" height="320" rx="6" fill="#bfe6ff" opacity="0"/>
   <path id="evapCoil" d="${evapCoil}" fill="none" stroke="url(#lwzEvapRef)" stroke-width="4" stroke-linejoin="round"/>
+  <g id="evapCoilG" class="pipeg ref"><path class="dash" d="${evapCoil}"/></g>
   ${lwzVal("evap", 225, 456, "t")}
   ${lwzVal("p_nd", 225, 476, "ts")}
   <text id="defrostTxt" class="t defrost-on hidden" x="225" y="270" text-anchor="middle" fill="#29b6f6" transform="rotate(-90 225 270)">❄ DEFROST</text>
@@ -447,7 +448,9 @@ class LWZSchematicCard extends HTMLElement {
        the bottom (liquid); heating water in at the bottom (return), out at the top (flow) -->
   <rect class="unit" x="570" y="110" width="50" height="320" rx="6"/>
   <rect id="condTint" x="570" y="110" width="50" height="320" rx="6" fill="url(#lwzCondWater)" opacity=".3"/>
+  <g id="condWaterG" class="pipeg"><path class="dash" d="M596,422 V118"/></g>
   <path id="condCoil" d="${condCoil}" fill="none" stroke="url(#lwzCondRef)" stroke-width="4" stroke-linejoin="round"/>
+  <g id="condCoilG" class="pipeg ref"><path class="dash" d="${condCoil}"/></g>
   ${lwzVal("condenser", 595, 456, "t")}
   ${lwzVal("p_hd", 595, 476, "ts")}
 
@@ -509,7 +512,9 @@ class LWZSchematicCard extends HTMLElement {
     <!-- solar plate heat exchanger: collector fluid (zigzag) heats the heating return passing through the box -->
     <rect class="unit" x="715" y="395" width="60" height="30" rx="4"/>
     <rect id="solarHxTint" x="715" y="395" width="60" height="30" rx="4" fill="#888" opacity=".3"/>
+    <g id="solarHxWaterG" class="pipeg"><path class="dash" d="M775,410 H715"/></g>
     <path id="solarHxCoil" d="M730,425 V418 L736,401 L742,419 L748,401 L754,419 L760,401 V425" fill="none" stroke="#888" stroke-width="3" stroke-linejoin="round"/>
+    <g id="solarHxCoilG" class="pipeg thin"><path class="dash" d="M730,425 V418 L736,401 L742,419 L748,401 L754,419 L760,401 V425"/></g>
     <text class="ts" x="745" y="388" text-anchor="middle">solar HX</text>
     ${lwzPump("solarPumpG", "solar_pump", 760, 590, 11)}
     <text class="ts" x="775" y="587">solar</text><text class="ts" x="775" y="601">pump</text>
@@ -746,6 +751,8 @@ class LWZSchematicCard extends HTMLElement {
     $("solarPumpG").classList.toggle("running", solarPump);
     $("solarHxCoil").setAttribute("stroke", lwzTempColor(tColl) || "#888");
     $("solarHxCoil").setAttribute("opacity", solarPump ? "1" : ".45");
+    $("solarHxCoilG").classList.toggle("flowing", solarPump);
+    $("solarHxWaterG").classList.toggle("flowing", hcPump || dhwPump);
     $("solarHxTint").setAttribute("fill", ((hcPump || dhwPump) && lwzTempColor(tRet)) || "#888");
     $("mixTxt").textContent = `mix ≤${mixLimit}°`;
 
@@ -811,11 +818,14 @@ class LWZSchematicCard extends HTMLElement {
     $("evapRIn").setAttribute("stop-color", lwzTempColor(tEvap === null ? null : tEvap - 4, "ref") || "#888");
     $("evapROut").setAttribute("stop-color", lwzTempColor(tEvap, "ref") || "#888");
     $("evapCoil").setAttribute("opacity", comp ? "1" : ".45");
+    $("evapCoilG").classList.toggle("flowing", comp);
     $("evapTint").setAttribute("opacity", defrost || this._on("ice") ? ".35" : "0");
     // condenser: refrigerant coil hot gas -> liquid, water side return -> flow
     $("condRTop").setAttribute("stop-color", lwzTempColor(tHot, "ref") || "#888");
     $("condRBot").setAttribute("stop-color", lwzTempColor(tCond, "ref") || "#888");
     $("condCoil").setAttribute("opacity", comp ? "1" : ".45");
+    $("condCoilG").classList.toggle("flowing", comp);
+    $("condWaterG").classList.toggle("flowing", hcPump || dhwPump);
     const lwzWater = hcPump || dhwPump;
     $("condWTop").setAttribute("stop-color", (lwzWater && lwzTempColor(tFlow)) || "#888");
     $("condWBot").setAttribute("stop-color", (lwzWater && lwzTempColor(tRet)) || "#888");
