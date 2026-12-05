@@ -421,6 +421,7 @@ views:
 | `min_width` | `960` | Minimum drawing width in px; narrower screens (phones) scroll sideways. `0` = always shrink to fit |
 | `stale_minutes` | `25` | Mark the LWZ data as stale (orange warning) after this many minutes without an update |
 | `status_chips` | `anomalies` | Header chips: only unusual states (summer, non-normal modes, EVU blocked, faults), or `all` |
+| `mode_control` | `true` | Operating-mode dropdown in the header; changes `select.lwz403_p_op_mode` (standby, manual and emergency ask for confirmation) |
 | `room_target` | none | Target for the indoor average: a number, an entity id, or a Jinja template (rendered live by Home Assistant). The average turns green inside the band, blue below, orange above |
 | `room_band` | `0.2` | ± around `room_target` counted as on target |
 | `house_labels.upper` / `.ground` | `Upstairs` / `Salon` | Labels of the two room sensors |

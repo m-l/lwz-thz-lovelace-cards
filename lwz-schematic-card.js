@@ -33,6 +33,7 @@
  * min_width: 960       # px; below this the card scrolls sideways (0 = always shrink)
  * stale_minutes: 25    # flag the LWZ data as stale after this many minutes without updates
  * status_chips: anomalies   # header chips: "anomalies" (default) or "all"
+ * mode_control: true  # operating-mode dropdown in the header (writes select.lwz403_p_op_mode)
  * room_target: 20.8   # number, entity id, or Jinja template; colours the indoor average
  * room_band: 0.2       # ± around room_target counted as on target
  * house_labels:
@@ -112,6 +113,11 @@ const LWZ_DEFAULT_ENTITIES = {
   preheat: null,
 };
 
+const LWZ_MODE_LABELS = {
+  standby: "Standby", automatic: "Automatic", daymode: "Day mode", setback: "Setback",
+  dhwmode: "DHW only", manual: "Manual", emergency: "Emergency",
+};
+
 // Temperature at which the fireplace's thermostatic mixing valve limits
 // the water it injects into the floor flow (config: fire_mix_limit).
 const LWZ_FIRE_MIX_LIMIT = 42;
@@ -186,6 +192,12 @@ const LWZ_CSS = `
   .defrost-on { animation: lwzblink 1s step-end infinite; }
   @keyframes lwzblink { 50% { opacity: .2; } }
   .hidden { display: none; }
+  .modebox { display: flex; align-items: center; justify-content: flex-end; gap: 8px; height: 100%;
+             font-size: 13px; color: var(--secondary-text-color); font-family: inherit; }
+  .modebox select { font: inherit; font-size: 14px; color: var(--primary-text-color);
+             background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #888);
+             border-radius: 6px; padding: 3px 6px; cursor: pointer; }
+  .modebox select:disabled { opacity: .5; cursor: progress; }
   @media (prefers-reduced-motion: reduce) {
     .flowing .dash, .running .rotor, .airflow .air, .burning .flame, .fanon .hotair, .defrost-on { animation: none; }
   }
@@ -236,6 +248,7 @@ class LWZSchematicCard extends HTMLElement {
       room_band: 0.2,
       stale_minutes: 25,
       status_chips: "anomalies",
+      mode_control: true,
       ...config,
       entities: { ...LWZ_DEFAULT_ENTITIES, ...(config.entities || {}) },
       house_labels: { upper: "Upstairs", ground: "Salon", ...(config.house_labels || {}) },
@@ -361,7 +374,10 @@ class LWZSchematicCard extends HTMLElement {
 
   <!-- header -->
   <text class="title" x="20" y="38">${c.title}</text>
-  <text id="chips" class="chip" x="1345" y="36" text-anchor="end"></text>
+  <text id="chips" class="chip" x="${c.mode_control ? 1105 : 1345}" y="36" text-anchor="end"></text>
+  <foreignObject x="1115" y="14" width="235" height="34" class="${hide(c.mode_control)}">
+    <div xmlns="http://www.w3.org/1999/xhtml" class="modebox"><span>operating mode</span><select id="opMode"></select></div>
+  </foreignObject>
   <text id="statusline" class="t" x="20" y="64"></text>
 
   <!-- outside -->
@@ -602,6 +618,21 @@ class LWZSchematicCard extends HTMLElement {
         this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId } }));
       });
     });
+    // operating mode dropdown
+    const sel = this.shadowRoot.getElementById("opMode");
+    sel.addEventListener("change", async () => {
+      const entity_id = this._config.entities.op_mode;
+      const option = sel.value, prev = this._str("op_mode");
+      if (!entity_id || option === prev) return;
+      const risky = ["standby", "manual", "emergency"];
+      if (risky.includes(option) && !window.confirm(`Switch the LWZ to "${LWZ_MODE_LABELS[option] || option}"?`)) {
+        sel.value = prev; return;
+      }
+      sel.disabled = true;
+      try { await this._hass.callService("select", "select_option", { entity_id, option }); }
+      catch (e) { sel.value = prev; console.warn("lwz-schematic-card: operating mode change failed", e); }
+      finally { sel.disabled = false; }
+    });
     this._built = true;
   }
 
@@ -741,7 +772,19 @@ class LWZSchematicCard extends HTMLElement {
     const hcm = this._str("hc_op_mode");
     if (hcm && (all || hcm !== "normal")) chips.push(chip(`HC ${hcm}`, all ? "#90a4ae" : "#ffb300"));
     const opm = this._str("op_mode");
-    if (opm && (all || opm !== "automatic")) chips.push(chip(opm, all ? "#90a4ae" : "#ffb300"));
+    if (opm && !c.mode_control && (all || opm !== "automatic")) chips.push(chip(opm, all ? "#90a4ae" : "#ffb300"));
+    // keep the dropdown in sync (unless the user is in the middle of choosing)
+    const sel = $("opMode"), opSt = this._st("op_mode");
+    if (sel && opSt && this.shadowRoot.activeElement !== sel && !sel.disabled) {
+      const opts = opSt.attributes.options || [];
+      const key = opts.join("|");
+      if (sel.dataset.opts !== key) {
+        sel.innerHTML = opts.map((o) => `<option value="${o}">${LWZ_MODE_LABELS[o] || o}</option>`).join("");
+        sel.dataset.opts = key;
+      }
+      if (sel.value !== opSt.state) sel.value = opSt.state;
+      sel.style.borderColor = opSt.state === "automatic" ? "" : "#ffb300";
+    }
     if (this._st("evu") && (all || !this._on("evu"))) chips.push(chip(this._on("evu") ? "EVU ok" : "EVU blocked", this._on("evu") ? "#66bb6a" : "#ef5350"));
     const nf = this._num("faults");
     if (nf !== null && (all || nf > 0)) chips.push(chip(nf > 0 ? `${nf} fault(s)` : "no faults", nf > 0 ? "#ef5350" : "#66bb6a"));
