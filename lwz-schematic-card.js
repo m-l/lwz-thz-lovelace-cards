@@ -131,6 +131,98 @@ const LWZ_MODE_LABELS = {
   dhwmode: "DHW only", manual: "Manual", emergency: "Emergency",
 };
 
+// Polish translations, used when the HA user's language is Polish.
+// Keys are the English strings; {x} are placeholders. Missing keys fall back
+// to English.
+const LWZ_I18N = {
+  pl: {
+    "LWZ heat pump": "Pompa ciepła LWZ",
+    "operating mode": "tryb pracy",
+    "Outside": "Na zewnątrz",
+    "filtered {v} °C": "filtrowana {v} °C",
+    "HP fan": "Went. PC",
+    "Ventilation": "Wentylacja",
+    "supply": "nawiew",
+    "exhaust": "wywiew",
+    "Evaporator": "Parownik",
+    "❄ DEFROST": "❄ ODSZRANIANIE",
+    "Compressor": "Sprężarka",
+    "compressor": "sprężarka",
+    "hot gas": "gorący gaz",
+    "expansion": "zawór rozprężny",
+    "Condenser": "Skraplacz",
+    "Hot water": "Ciepła woda",
+    "set {v}": "zadana {v}",
+    "HC pump": "pompa CO",
+    "DHW pump": "pompa ciepłej wody",
+    "flow": "zasil.",
+    "return": "powrót",
+    "Booster": "Grzałka",
+    "solar HX": "wymiennik sol.",
+    "solar": "pompa",
+    "pump": "sol.",
+    "collectors": "kolektory",
+    "solar pump on": "pompa solarna pracuje",
+    "preheat": "podgrzew",
+    "cold water in": "zimna woda",
+    "indoor avg": "średnio w domu",
+    "target {t} ±{b}": "cel {t} ±{b}",
+    "Upstairs": "Piętro",
+    "Salon": "Salon",
+    "LWZ room sensor": "czujnik pokojowy LWZ",
+    "room setpoint": "zadana pokojowa",
+    "fan": "wentylator",
+    "fan on": "wentylator wł.",
+    "fan off": "wentylator wył.",
+    "mix ≤{v}°": "mieszanie ≤{v}°",
+    "Now": "Teraz",
+    "electric": "prąd",
+    "heat": "ciepło",
+    "Heating today": "Ogrzewanie dziś",
+    "recovered": "odzysk",
+    "DHW today": "Ciepła woda dziś",
+    "HC temp": "Temp. CO",
+    "target": "zadana",
+    "actual": "rzeczywista",
+    "logs today": "polana dziś",
+    "refrigerant (R407C)": "czynnik (R407C)",
+    "heating water": "woda grzewcza",
+    "no flow": "brak przepływu",
+    "off": "wył.",
+    "defrost": "odszranianie",
+    "{v} °C · off": "{v} °C · wył.",
+    "actual = {a}% flow + {b}% ret.": "rzecz. = {a}% zasil. + {b}% powr.",
+    "idle": "postój",
+    "heating hot water": "grzanie ciepłej wody",
+    "heating floors": "grzanie CO",
+    "circulating": "cyrkulacja",
+    " (compressor {v})": " (sprężarka {v})",
+    "booster stage {n}": "grzałka, stopień {n}",
+    "ice monitor!": "oblodzenie!",
+    "fireplace pump running": "pompa kominka pracuje",
+    "fireplace burning": "kominek się pali",
+    "solar pump running": "pompa solarna pracuje",
+    "winter": "zima",
+    "summer": "lato",
+    "HC {v}": "CO {v}",
+    "EVU ok": "EVU ok",
+    "EVU blocked": "blokada EVU",
+    "{n} fault(s)": "błędy: {n}",
+    "no faults": "brak błędów",
+    "⚠ LWZ data stale: last update {t} ({m} min ago)": "⚠ Nieaktualne dane LWZ: ostatnio {t} ({m} min temu)",
+    "LWZ data: {t}": "Dane LWZ: {t}",
+    'Switch the LWZ to "{v}"?': "Przełączyć LWZ na „{v}”?",
+    // operating modes
+    "Standby": "Gotowość",
+    "Automatic": "Automatyczny",
+    "Day mode": "Dzienny",
+    "Setback": "Obniżony",
+    "DHW only": "Tylko ciepła woda",
+    "Manual": "Ręczny",
+    "Emergency": "Awaryjny",
+  },
+};
+
 // Temperature at which the fireplace's thermostatic mixing valve limits
 // the water it injects into the floor flow (config: fire_mix_limit).
 const LWZ_FIRE_MIX_LIMIT = 42;
@@ -269,7 +361,7 @@ function lwzCoil(x, y, w, turns, pitch) {
 class LWZSchematicCard extends HTMLElement {
   setConfig(config) {
     this._config = {
-      title: "LWZ heat pump",
+      title: null,          // null: translated default
       solar: true,
       fireplace: true,
       preheat_tank: false,
@@ -282,7 +374,7 @@ class LWZSchematicCard extends HTMLElement {
       mode_control: true,
       ...config,
       entities: { ...LWZ_DEFAULT_ENTITIES, ...(config.entities || {}) },
-      house_labels: { upper: "Upstairs", ground: "Salon", ...(config.house_labels || {}) },
+      house_labels: { upper: null, ground: null, ...(config.house_labels || {}) },
     };
     this.style.setProperty("--lwz-min-width", `${Number(this._config.min_width ?? 960)}px`);
     this._built = false;
@@ -290,7 +382,7 @@ class LWZSchematicCard extends HTMLElement {
   }
 
   static getStubConfig() {
-    return { title: "LWZ heat pump" };
+    return {};
   }
 
   getCardSize() {
@@ -337,6 +429,34 @@ class LWZSchematicCard extends HTMLElement {
     return Number.isNaN(v) ? null : v;
   }
 
+  // ---------- i18n ----------
+  _t(str, vars = {}) {
+    const tr = (LWZ_I18N[this._lang] || {})[str] ?? str;
+    return tr.replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ""));
+  }
+
+  // Numbers follow the HA user's number-format setting (decimal comma for
+  // Polish unless set otherwise).
+  _n(v, digits = 1) {
+    const loc = this._hass?.locale || {};
+    const lang = loc.language || this._hass?.language || "en";
+    const map = { language: lang, system: undefined, comma_decimal: "en-US", decimal_comma: "de", space_comma: "fr", none: "en-US" };
+    const nf = loc.number_format || "language";
+    const key = `${nf}|${lang}|${digits}`;
+    this._nfCache = this._nfCache || new Map();
+    if (!this._nfCache.has(key)) {
+      let f = null;
+      try {
+        f = new Intl.NumberFormat(nf in map ? map[nf] : lang, {
+          minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: nf !== "none",
+        });
+      } catch (e) { /* fall back to toFixed */ }
+      this._nfCache.set(key, f);
+    }
+    const f = this._nfCache.get(key);
+    return f ? f.format(v) : v.toFixed(digits);
+  }
+
   // ---------- state access ----------
   _st(key) {
     const id = this._config.entities[key];
@@ -361,6 +481,7 @@ class LWZSchematicCard extends HTMLElement {
   _build() {
     const c = this._config;
     const hide = (flag) => (flag ? "" : "hidden");
+    const T = (str, vars) => this._t(str, vars);
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
 
     let condCoil = "M570,125 H582", cx = 582;
@@ -404,33 +525,33 @@ class LWZSchematicCard extends HTMLElement {
   </defs>
 
   <!-- header -->
-  <text class="title" x="20" y="38">${c.title}</text>
+  <text class="title" x="20" y="38">${c.title ?? T("LWZ heat pump")}</text>
   <text id="chips" class="chip" x="${c.mode_control ? 1105 : 1345}" y="36" text-anchor="end"></text>
   <foreignObject x="1115" y="14" width="235" height="34" class="${hide(c.mode_control)}">
-    <div xmlns="http://www.w3.org/1999/xhtml" class="modebox"><span>operating mode</span><select id="opMode"></select></div>
+    <div xmlns="http://www.w3.org/1999/xhtml" class="modebox"><span>${T("operating mode")}</span><select id="opMode"></select></div>
   </foreignObject>
   <text id="statusline" class="t" x="20" y="64"></text>
 
   <!-- outside -->
   <rect class="box" x="16" y="90" width="158" height="200" rx="12"/>
-  <text class="tl" x="95" y="116" text-anchor="middle">Outside</text>
+  <text class="tl" x="95" y="116" text-anchor="middle">${T("Outside")}</text>
   ${lwzVal("outside", 95, 162, "tbb")}
   ${lwzVal("outside_f", 95, 186, "ts")}
   <g id="airg">
     <path class="air" d="M130,220 H192"/><path class="air" d="M130,248 H192"/><path class="air" d="M130,276 H192"/>
   </g>
-  <text class="ts" x="30" y="240">HP fan</text>
+  <text class="ts" x="30" y="240">${T("HP fan")}</text>
   ${lwzFan("fanMainG", "fan_main", 106, 251, 14)}
   ${lwzVal("fan_main", 30, 262, "t", "start")}
 
   <!-- ventilation -->
   <g class="${hide(c.ventilation)}">
     <rect class="box" x="16" y="305" width="158" height="118" rx="12"/>
-    <text class="tl" x="95" y="330" text-anchor="middle">Ventilation</text>
+    <text class="tl" x="95" y="330" text-anchor="middle">${T("Ventilation")}</text>
     ${lwzFan("fanInG", "fan_in", 37, 357, 10)}
     ${lwzFan("fanOutG", "fan_out", 37, 387, 10)}
-    <text class="ts" x="54" y="362">supply</text>${lwzVal("fan_in", 160, 362, "t", "end")}
-    <text class="ts" x="54" y="392">exhaust</text>${lwzVal("fan_out", 160, 392, "t", "end")}
+    <text class="ts" x="54" y="362">${T("supply")}</text>${lwzVal("fan_in", 160, 362, "t", "end")}
+    <text class="ts" x="54" y="392">${T("exhaust")}</text>${lwzVal("fan_out", 160, 392, "t", "end")}
   </g>
 
   <!-- refrigerant pipes -->
@@ -440,7 +561,7 @@ class LWZSchematicCard extends HTMLElement {
   ${lwzPipe("p_exp", "M362,405 H250", { ref: true })}
 
   <!-- evaporator -->
-  <text class="tl" x="225" y="100" text-anchor="middle">Evaporator</text>
+  <text class="tl" x="225" y="100" text-anchor="middle">${T("Evaporator")}</text>
   <rect class="unit" x="200" y="110" width="50" height="320" rx="6"/>
   <!-- finned air coil: vertical fins across the airflow, refrigerant tube
        snaking upwards from the expansion valve (bottom) to the compressor (top) -->
@@ -450,12 +571,12 @@ class LWZSchematicCard extends HTMLElement {
   <g id="evapCoilG" class="pipeg ref"><path class="dash" d="${evapCoil}"/></g>
   ${lwzVal("evap", 225, 456, "t")}
   ${lwzVal("p_nd", 225, 476, "ts")}
-  <text id="defrostTxt" class="t defrost-on hidden" x="225" y="270" text-anchor="middle" fill="#29b6f6" transform="rotate(-90 225 270)">❄ DEFROST</text>
+  <text id="defrostTxt" class="t defrost-on hidden" x="225" y="270" text-anchor="middle" fill="#29b6f6" transform="rotate(-90 225 270)">${T("❄ DEFROST")}</text>
 
   <g transform="translate(-50,0)">
   <!-- compressor -->
-  <text class="tl" x="410" y="104" text-anchor="middle">Compressor</text>
-  <g id="compg" data-e="compressor" class="v"><title>compressor</title>
+  <text class="tl" x="410" y="104" text-anchor="middle">${T("Compressor")}</text>
+  <g id="compg" data-e="compressor" class="v"><title>${T("compressor")}</title>
     <circle class="unit" cx="410" cy="170" r="50"/>
     <g class="rotor">
       <circle cx="410" cy="170" r="32" fill="none" stroke="var(--secondary-text-color)" stroke-width="2" stroke-dasharray="6 5"/>
@@ -463,21 +584,21 @@ class LWZSchematicCard extends HTMLElement {
     </g>
     <circle id="compLed" cx="452" cy="132" r="7" fill="#777"/>
   </g>
-  <text class="ts" x="410" y="245" text-anchor="middle">hot gas</text>
+  <text class="ts" x="410" y="245" text-anchor="middle">${T("hot gas")}</text>
   ${lwzVal("hot_gas", 410, 266, "t")}
   ${lwzVal("pel_c", 410, 296, "tb", "middle", "pel")}
   <text id="v_cop_c" data-e="cop" class="tb v" x="410" y="326" text-anchor="middle">--</text>
 
   <!-- expansion valve -->
   <path d="M412,392 L468,418 L468,392 L412,418 Z" class="unit"/>
-  <text class="ts" x="440" y="442" text-anchor="middle">expansion</text>
+  <text class="ts" x="440" y="442" text-anchor="middle">${T("expansion")}</text>
 
   </g>
 
   <!-- everything from the condenser rightwards: shifted 100 left -->
   <g transform="translate(-100,0)">
   <!-- condenser -->
-  <text class="tl" x="595" y="100" text-anchor="middle">Condenser</text>
+  <text class="tl" x="595" y="100" text-anchor="middle">${T("Condenser")}</text>
   <!-- counterflow heat exchanger: refrigerant in at the top (hot gas), out at
        the bottom (liquid); heating water in at the bottom (return), out at the top (flow) -->
   <rect class="unit" x="570" y="110" width="50" height="320" rx="6"/>
@@ -508,7 +629,7 @@ class LWZSchematicCard extends HTMLElement {
   <!-- DHW coil branch -->
   ${lwzPipe("w_coil0", "M780,140 V188")}
   <!-- cylinder -->
-  <text class="tl" x="865" y="177" text-anchor="middle">Hot water 200 l</text>
+  <text class="tl" x="865" y="177" text-anchor="middle">${T("Hot water")} <tspan style="text-transform:none">200 l</tspan></text>
   <rect x="800" y="185" width="130" height="240" rx="24" fill="url(#lwzTank)" opacity=".35"/>
   <rect class="outline" x="800" y="185" width="130" height="240" rx="24"/>
   ${lwzPipe("w_coil", coil)}
@@ -523,16 +644,16 @@ class LWZSchematicCard extends HTMLElement {
   </g>
 
   ${lwzPump("pump20", "hc_pump", 845, 140)}
-  <text class="ts" x="845" y="122" text-anchor="middle">HC pump</text>
+  <text class="ts" x="845" y="122" text-anchor="middle">${T("HC pump")}</text>
   ${lwzPump("pump17", "dhw_pump", 780, 204)}
-  <text class="ts" x="766" y="236" text-anchor="end">DHW pump</text>
+  <text class="ts" x="766" y="236" text-anchor="end">${T("DHW pump")}</text>
   ${lwzVal("flow", 760, 186, "t", "end")}
-  <text class="ts" x="760" y="168" text-anchor="end">flow</text>
-  <text class="ts" x="668" y="380" text-anchor="middle">return</text>
+  <text class="ts" x="760" y="168" text-anchor="end">${T("flow")}</text>
+  <text class="ts" x="668" y="380" text-anchor="middle">${T("return")}</text>
   ${lwzVal("ret", 668, 399, "t", "middle")}
 
   <!-- booster heater -->
-  <text class="tl" x="690" y="102" text-anchor="middle">Booster</text>
+  <text class="tl" x="690" y="102" text-anchor="middle">${T("Booster")}</text>
   <rect class="unit" x="660" y="112" width="60" height="56" rx="6"/>
   <rect id="b1" data-e="boost1" class="v" x="670" y="122" width="10" height="36" rx="2" fill="#777"/>
   <rect id="b2" data-e="boost2" class="v" x="685" y="122" width="10" height="36" rx="2" fill="#777"/>
@@ -548,13 +669,13 @@ class LWZSchematicCard extends HTMLElement {
     <g id="solarHxWaterG" class="pipeg"><path class="dash" d="M775,410 H715"/></g>
     <path id="solarHxCoil" d="M730,425 V418 L736,401 L742,419 L748,401 L754,419 L760,401 V425" fill="none" stroke="#888" stroke-width="3" stroke-linejoin="round"/>
     <g id="solarHxCoilG" class="pipeg thin"><path class="dash" d="M730,425 V418 L736,401 L742,419 L748,401 L754,419 L760,401 V425"/></g>
-    <text class="ts" x="745" y="388" text-anchor="middle">solar HX</text>
+    <text class="ts" x="745" y="388" text-anchor="middle">${T("solar HX")}</text>
     ${lwzPump("solarPumpG", "solar_pump", 760, 590, 11)}
-    <text class="ts" x="775" y="587">solar</text><text class="ts" x="775" y="601">pump</text>
+    <text class="ts" x="775" y="587">${T("solar")}</text><text class="ts" x="775" y="601">${T("pump")}</text>
     <path class="unit" d="M1250,96 L1390,133 L1390,119 L1250,82 Z"/>
     <path d="M1285,105 L1285,91 M1320,114 L1320,100 M1355,124 L1355,110" stroke="var(--secondary-text-color)" stroke-width="1.2"/>
     ${lwzVal("collector", 1330, 86, "t", "middle")}
-    <text id="solarTxt" class="ts" x="1330" y="68" text-anchor="middle">collectors</text>
+    <text id="solarTxt" class="ts" x="1330" y="68" text-anchor="middle">${T("collectors")}</text>
   </g>
   <g class="${hide(!c.solar)}">${lwzPipe("w_ret_ns", "M775,410 H715")}</g>
 
@@ -563,12 +684,12 @@ class LWZSchematicCard extends HTMLElement {
     ${lwzPipe("w_cold", "M865,548 V425", { thin: true, gap: true })}
     <rect id="preTank" x="815" y="548" width="100" height="104" rx="16" fill="#888" opacity=".25"/>
     <rect id="preOutline" class="outline" x="815" y="548" width="100" height="104" rx="16"/>
-    <text class="tl" x="865" y="596" text-anchor="middle">preheat</text>
+    <text class="tl" x="865" y="596" text-anchor="middle">${T("preheat")}</text>
     <text class="ts" x="865" y="612" text-anchor="middle">200 l</text>
     ${lwzVal("preheat", 865, 636, "ts")}
     ${lwzPipe("w_mains", "M865,686 V652", { thin: true })}
     <path d="M853,689 H877" stroke="var(--secondary-text-color)" stroke-width="3" stroke-linecap="round"/>
-    <text class="ts" x="884" y="684">cold water in</text>
+    <text class="ts" x="884" y="684">${T("cold water in")}</text>
     ${lwzPipe("f_pre", "M1325,602 V636 H915 M915,646 H1355 V602", { thin: true, gap: true })}
   </g>
 
@@ -576,20 +697,20 @@ class LWZSchematicCard extends HTMLElement {
   <path class="outline" d="M990,150 L1210,92 L1430,150"/>
   <rect class="outline" x="1000" y="148" width="420" height="500"/>
   <line x1="1000" x2="1420" y1="392" y2="392" stroke="var(--secondary-text-color)" stroke-width="2"/>
-  <text class="ts" x="1210" y="140" text-anchor="middle">indoor avg <tspan id="v_feels" data-e="feels" class="v" fill="var(--primary-text-color)" font-size="17" font-weight="500">--</tspan><tspan id="targetTxt" dx="8"></tspan></text>
-  <text class="tl" x="1015" y="182">${c.house_labels.upper}</text>
+  <text class="ts" x="1210" y="140" text-anchor="middle">${T("indoor avg")} <tspan id="v_feels" data-e="feels" class="v" fill="var(--primary-text-color)" font-size="17" font-weight="500">--</tspan><tspan id="targetTxt" dx="8"></tspan></text>
+  <text class="tl" x="1015" y="182">${c.house_labels.upper ?? T("Upstairs")}</text>
   ${lwzVal("upper", 1015, 220, "tbb", "start")}
-  <text class="ts" x="1230" y="182">LWZ room sensor</text>
+  <text class="ts" x="1230" y="182">${T("LWZ room sensor")}</text>
   ${lwzVal("rc", 1230, 202, "t", "start")}
-  <text class="ts" x="1230" y="232">room setpoint</text>
+  <text class="ts" x="1230" y="232">${T("room setpoint")}</text>
   ${lwzVal("room_set", 1230, 252, "t", "start")}
-  <text class="tl" x="1015" y="422">${c.house_labels.ground}</text>
+  <text class="tl" x="1015" y="422">${c.house_labels.ground ?? T("Salon")}</text>
   ${lwzVal("ground", 1015, 460, "tbb", "start")}
 
   <!-- fireplace -->
   <g id="fireg" class="fireoff ${hide(c.fireplace)}">
     <path class="hotair" d="M1400,560 V300"/>
-    <text class="ts" x="1405" y="290" text-anchor="end" id="fanTxt" data-e="fire_fan" style="cursor:pointer">fan</text>
+    <text class="ts" x="1405" y="290" text-anchor="end" id="fanTxt" data-e="fire_fan" style="cursor:pointer">${T("fan")}</text>
     ${lwzPipe("f_out", "M1340,510 V485 H975")}
     ${lwzPipe("f_ret", "M950,540 H1300", { gap: true })}
     <path class="unit" d="M1208,475 L1232,495 L1232,475 L1208,495 Z"/>
@@ -609,30 +730,30 @@ class LWZSchematicCard extends HTMLElement {
 
   <!-- stats panel -->
   <rect class="box" x="16" y="505" width="594" height="168" rx="12"/>
-  <text class="tl" x="32" y="530">Now</text>
-  <text class="ts" x="32" y="555">electric</text>${lwzVal("pel", 160, 555, "t", "end")}
-  <text class="ts" x="32" y="579">heat</text>${lwzVal("qc", 160, 579, "t", "end")}
+  <text class="tl" x="32" y="530">${T("Now")}</text>
+  <text class="ts" x="32" y="555">${T("electric")}</text>${lwzVal("pel", 160, 555, "t", "end")}
+  <text class="ts" x="32" y="579">${T("heat")}</text>${lwzVal("qc", 160, 579, "t", "end")}
   <text class="ts" x="32" y="603">COP</text><text id="v_cop" data-e="cop" class="t v" x="160" y="603" text-anchor="end">--</text>
 
-  <text class="tl" x="184" y="530">Heating today</text>
-  <text class="ts" x="184" y="555">electric</text>${lwzVal("el_hc_day", 312, 555, "t", "end")}
-  <text class="ts" x="184" y="579">heat</text>${lwzVal("heat_hc_day", 312, 579, "t", "end")}
+  <text class="tl" x="184" y="530">${T("Heating today")}</text>
+  <text class="ts" x="184" y="555">${T("electric")}</text>${lwzVal("el_hc_day", 312, 555, "t", "end")}
+  <text class="ts" x="184" y="579">${T("heat")}</text>${lwzVal("heat_hc_day", 312, 579, "t", "end")}
   <text class="ts" x="184" y="603">COP</text><text id="v_cop_hc" data-e="cop_hc_day" class="t v" x="312" y="603" text-anchor="end">--</text>
-  <text class="ts" x="184" y="627">recovered</text>${lwzVal("recovered_day", 312, 627, "t", "end")}
+  <text class="ts" x="184" y="627">${T("recovered")}</text>${lwzVal("recovered_day", 312, 627, "t", "end")}
 
-  <text class="tl" x="334" y="530">DHW today</text>
-  <text class="ts" x="334" y="555">electric</text>${lwzVal("el_dhw_day", 452, 555, "t", "end")}
-  <text class="ts" x="334" y="579">heat</text>${lwzVal("heat_dhw_day", 452, 579, "t", "end")}
+  <text class="tl" x="334" y="530">${T("DHW today")}</text>
+  <text class="ts" x="334" y="555">${T("electric")}</text>${lwzVal("el_dhw_day", 452, 555, "t", "end")}
+  <text class="ts" x="334" y="579">${T("heat")}</text>${lwzVal("heat_dhw_day", 452, 579, "t", "end")}
   <text class="ts" x="334" y="603">COP</text><text id="v_cop_dhw" data-e="cop_dhw_day" class="t v" x="452" y="603" text-anchor="end">--</text>
 
   <!-- heat_set/heat_temp are the controlled heating-circuit values, not the flow:
        actual = P19 share of flow + rest of return -->
-  <text class="tl" x="474" y="530">HC temp</text>
-  <text class="ts" x="474" y="555">target</text>${lwzVal("heat_set", 594, 555, "t", "end")}
-  <text class="ts" x="474" y="579">actual</text>${lwzVal("heat_temp", 594, 579, "t", "end")}
+  <text class="tl" x="474" y="530">${T("HC temp")}</text>
+  <text class="ts" x="474" y="555">${T("target")}</text>${lwzVal("heat_set", 594, 555, "t", "end")}
+  <text class="ts" x="474" y="579">${T("actual")}</text>${lwzVal("heat_temp", 594, 579, "t", "end")}
   <text id="hcMix" class="ts v" data-e="flow_prop" x="594" y="627" font-size="10.5" text-anchor="end"></text>
   <g class="${hide(c.fireplace)}">
-    <text class="ts" x="474" y="603">logs today</text><text id="v_logs" class="t v" data-e="logs_today" x="594" y="603" text-anchor="end">--</text>
+    <text class="ts" x="474" y="603">${T("logs today")}</text><text id="v_logs" class="t v" data-e="logs_today" x="594" y="603" text-anchor="end">--</text>
   </g>
   <text id="updated" class="ts" x="594" y="652" text-anchor="end" opacity=".7"></text>
 
@@ -640,12 +761,12 @@ class LWZSchematicCard extends HTMLElement {
   <g>
     <path d="M24,700 H58" stroke="hsl(15,78%,50%)" stroke-width="6" stroke-linecap="round"/>
     <path d="M24,700 H58" stroke="rgba(255,255,255,.75)" stroke-width="2" stroke-dasharray="8 6"/>
-    <text class="ts" x="66" y="704">refrigerant (R407C)</text>
+    <text class="ts" x="66" y="704">${T("refrigerant (R407C)")}</text>
     <path d="M200,700 H234" stroke="hsl(130,78%,48%)" stroke-width="9" stroke-linecap="round"/>
     <path d="M200,700 H234" stroke="rgba(255,255,255,.75)" stroke-width="3" stroke-dasharray="2 16" stroke-linecap="round"/>
-    <text class="ts" x="242" y="704">heating water</text>
+    <text class="ts" x="242" y="704">${T("heating water")}</text>
     <path d="M346,700 H380" stroke="var(--secondary-text-color)" stroke-width="3.5" stroke-linecap="round" opacity=".5"/>
-    <text class="ts" x="388" y="704">no flow</text>
+    <text class="ts" x="388" y="704">${T("no flow")}</text>
   </g>
 </svg></div>
 </ha-card>`;
@@ -669,7 +790,7 @@ class LWZSchematicCard extends HTMLElement {
       const option = sel.value, prev = this._str("op_mode");
       if (!entity_id || option === prev) return;
       const risky = ["standby", "manual", "emergency"];
-      if (risky.includes(option) && !window.confirm(`Switch the LWZ to "${LWZ_MODE_LABELS[option] || option}"?`)) {
+      if (risky.includes(option) && !window.confirm(this._t('Switch the LWZ to "{v}"?', { v: this._t(LWZ_MODE_LABELS[option] || option) }))) {
         sel.value = prev; return;
       }
       sel.disabled = true;
@@ -691,14 +812,14 @@ class LWZSchematicCard extends HTMLElement {
     const v = parseFloat(s.state);
     if (Number.isNaN(v)) return s.state === "unavailable" || s.state === "unknown" ? "--" : s.state;
     const u = unitOverride !== undefined ? unitOverride : (s.attributes.unit_of_measurement || "");
-    return `${v.toFixed(digits)}${u ? (u === "%" ? "" : " ") + u : ""}`;
+    return `${this._n(v, digits)}${u ? (u === "%" ? "" : " ") + u : ""}`;
   }
   _kwh(key) {
     const v = this._num(key);
     if (v === null) return "--";
     const u = (this._st(key).attributes.unit_of_measurement || "").toLowerCase();
     const kwh = u === "wh" ? v / 1000 : v;
-    return `${kwh.toFixed(1)} kWh`;
+    return `${this._n(kwh, 1)} kWh`;
   }
   // flowing: animate; temp: colour (null -> grey/stale)
   _pipe(id, temp, flowing, scale = "water") {
@@ -712,6 +833,8 @@ class LWZSchematicCard extends HTMLElement {
 
   _update() {
     if (!this._config || !this._hass) return;
+    const lang = String(this._hass.locale?.language || this._hass.language || "en").split("-")[0].toLowerCase();
+    if (lang !== this._lang) { this._lang = lang; this._built = false; }
     if (!this._built) this._build();
     const $ = (id) => this.shadowRoot.getElementById(id);
     const c = this._config;
@@ -742,7 +865,7 @@ class LWZSchematicCard extends HTMLElement {
     // --- texts
     this._setText("outside", this._fmt("outside"));
     const of = this._num("outside_f");
-    this._setText("outside_f", of === null ? "" : `filtered ${of.toFixed(1)} °C`);
+    this._setText("outside_f", of === null ? "" : this._t("filtered {v} °C", { v: this._n(of, 1) }));
     this._setText("fan_main", this._fmt("fan_main", 0, "%"));
     this._setText("fan_in", this._fmt("fan_in", 0, "%"));
     this._setText("fan_out", this._fmt("fan_out", 0, "%"));
@@ -764,11 +887,11 @@ class LWZSchematicCard extends HTMLElement {
     this._setText("condenser", this._fmt("condenser"));
     this._setText("p_hd", `HP ${this._fmt("p_hd", 1)}`);
     this._setText("hot_gas", this._fmt("hot_gas"));
-    this._setText("pel_c", comp ? this._fmt("pel", 0) : "off");
+    this._setText("pel_c", comp ? this._fmt("pel", 0) : this._t("off"));
     this._setText("flow", this._fmt("flow"));
     this._setText("ret", this._fmt("ret"));
     this._setText("dhw", this._fmt("dhw"));
-    this._setText("dhw_set", `set ${this._fmt("dhw_set")}`);
+    this._setText("dhw_set", this._t("set {v}", { v: this._fmt("dhw_set") }));
     this._setText("dhw_op_mode", this._str("dhw_op_mode") || "");
     this._setText("collector", this._fmt("collector"));
     this._setText("preheat", this._st("preheat") ? this._fmt("preheat") : "");
@@ -778,7 +901,7 @@ class LWZSchematicCard extends HTMLElement {
       const tt = $("targetTxt"), fe = $("v_feels");
       if (tgt === null) { tt.textContent = ""; fe.setAttribute("fill", "var(--primary-text-color)"); }
       else {
-        tt.textContent = `target ${tgt.toFixed(1)} ±${band}`;
+        tt.textContent = this._t("target {t} ±{b}", { t: this._n(tgt, 1), b: this._n(band, 1) });
         const col = y === null ? "var(--primary-text-color)" : y < tgt - band ? "#4fc3f7" : y > tgt + band ? "#ff9800" : "#66bb6a";
         fe.setAttribute("fill", col);
       }
@@ -799,23 +922,23 @@ class LWZSchematicCard extends HTMLElement {
     this._setText("heat_temp", this._fmt("heat_temp"));
     {
       const fp = this._num("flow_prop");
-      $("hcMix").textContent = fp === null ? "" : `actual = ${fp.toFixed(0)}% flow + ${(100 - fp).toFixed(0)}% ret.`;
+      $("hcMix").textContent = fp === null ? "" : this._t("actual = {a}% flow + {b}% ret.", { a: fp.toFixed(0), b: (100 - fp).toFixed(0) });
     }
     const logs = this._num("logs_today"), lfc = this._num("logs_fc");
     this._setText("logs", `${logs === null ? "--" : logs}${lfc === null ? "" : ` / ~${lfc}`}`);
-    $("solarTxt").textContent = solarPump ? "solar pump on" : "collectors";
+    $("solarTxt").textContent = this._t(solarPump ? "solar pump on" : "collectors");
     $("solarPumpG").classList.toggle("running", solarPump);
     $("solarHxCoil").setAttribute("stroke", lwzTempColor(tColl) || "#888");
     $("solarHxCoil").setAttribute("opacity", solarPump ? "1" : ".45");
     $("solarHxCoilG").classList.toggle("flowing", solarPump);
     $("solarHxWaterG").classList.toggle("flowing", hcPump || dhwPump);
     $("solarHxTint").setAttribute("fill", ((hcPump || dhwPump) && lwzTempColor(tRet)) || "#888");
-    $("mixTxt").textContent = `mix ≤${mixLimit}°`;
+    $("mixTxt").textContent = this._t("mix ≤{v}°", { v: mixLimit });
 
-    const cop = (q, p) => (q !== null && p !== null && p > 0 && q > 0 ? (q / p).toFixed(1) : "--");
-    this._setText("cop", defrost ? "defrost" : cop(this._num("qc"), comp ? this._num("pel") : null));
-    const copNow = defrost ? "defrost" : cop(this._num("qc"), comp ? this._num("pel") : null);
-    $("v_cop_c").textContent = comp ? (copNow === "--" ? "" : (defrost ? "defrost" : `COP ${copNow}`)) : "";
+    const cop = (q, p) => (q !== null && p !== null && p > 0 && q > 0 ? this._n(q / p, 1) : "--");
+    this._setText("cop", defrost ? this._t("defrost") : cop(this._num("qc"), comp ? this._num("pel") : null));
+    const copNow = defrost ? this._t("defrost") : cop(this._num("qc"), comp ? this._num("pel") : null);
+    $("v_cop_c").textContent = comp ? (copNow === "--" ? "" : (defrost ? this._t("defrost") : `COP ${copNow}`)) : "";
     this._setText("cop_hc", cop(this._num("heat_hc_day"), this._num("el_hc_day")));
     this._setText("cop_dhw", cop(this._num("heat_dhw_day"), this._num("el_dhw_day")));
 
@@ -824,43 +947,44 @@ class LWZSchematicCard extends HTMLElement {
     else if (comp && dhwMode) mode = "heating hot water";
     else if (comp) mode = "heating floors";
     else if (hcPump) mode = "circulating";
-    if (comp) mode += ` (compressor ${this._fmt("pel", 0)})`;
+    mode = this._t(mode);
+    if (comp) mode += this._t(" (compressor {v})", { v: this._fmt("pel", 0) });
 
     // header chips
     const chips = [];
     const chip = (txt, col) => `<tspan dx="14" fill="${col}">● </tspan><tspan fill="var(--primary-text-color)">${txt}</tspan>`;
     const all = c.status_chips === "all";
     const season = this._str("season");
-    if (season && (all || season !== "winter")) chips.push(chip(season, season === "winter" ? "#4fc3f7" : "#ffb300"));
+    if (season && (all || season !== "winter")) chips.push(chip(this._t(season), season === "winter" ? "#4fc3f7" : "#ffb300"));
     const hcm = this._str("hc_op_mode");
-    if (hcm && (all || hcm !== "normal")) chips.push(chip(`HC ${hcm}`, all ? "#90a4ae" : "#ffb300"));
+    if (hcm && (all || hcm !== "normal")) chips.push(chip(this._t("HC {v}", { v: hcm }), all ? "#90a4ae" : "#ffb300"));
     const opm = this._str("op_mode");
     if (opm && !c.mode_control && (all || opm !== "automatic")) chips.push(chip(opm, all ? "#90a4ae" : "#ffb300"));
     // keep the dropdown in sync (unless the user is in the middle of choosing)
     const sel = $("opMode"), opSt = this._st("op_mode");
     if (sel && opSt && this.shadowRoot.activeElement !== sel && !sel.disabled) {
       const opts = opSt.attributes.options || [];
-      const key = opts.join("|");
+      const key = `${this._lang}:${opts.join("|")}`;
       if (sel.dataset.opts !== key) {
-        sel.innerHTML = opts.map((o) => `<option value="${o}">${LWZ_MODE_LABELS[o] || o}</option>`).join("");
+        sel.innerHTML = opts.map((o) => `<option value="${o}">${this._t(LWZ_MODE_LABELS[o] || o)}</option>`).join("");
         sel.dataset.opts = key;
       }
       if (sel.value !== opSt.state) sel.value = opSt.state;
       sel.style.borderColor = opSt.state === "automatic" ? "" : "#ffb300";
     }
-    if (this._st("evu") && (all || !this._on("evu"))) chips.push(chip(this._on("evu") ? "EVU ok" : "EVU blocked", this._on("evu") ? "#66bb6a" : "#ef5350"));
+    if (this._st("evu") && (all || !this._on("evu"))) chips.push(chip(this._t(this._on("evu") ? "EVU ok" : "EVU blocked"), this._on("evu") ? "#66bb6a" : "#ef5350"));
     const nf = this._num("faults");
-    if (nf !== null && (all || nf > 0)) chips.push(chip(nf > 0 ? `${nf} fault(s)` : "no faults", nf > 0 ? "#ef5350" : "#66bb6a"));
+    if (nf !== null && (all || nf > 0)) chips.push(chip(nf > 0 ? this._t("{n} fault(s)", { n: nf }) : this._t("no faults"), nf > 0 ? "#ef5350" : "#66bb6a"));
     const chipsEl = $("chips");
     const chipsHtml = chips.join("");
     if (chipsEl.innerHTML !== chipsHtml) chipsEl.innerHTML = chipsHtml;
 
     const status = [];
     status.push(mode);
-    if (boost.some(Boolean)) status.push(`booster stage ${boost.lastIndexOf(true) + 1}`);
-    if (this._on("ice")) status.push("ice monitor!");
-    if (burning) status.push(firePump ? "fireplace pump running" : "fireplace burning");
-    if (solarPump) status.push("solar pump running");
+    if (boost.some(Boolean)) status.push(this._t("booster stage {n}", { n: boost.lastIndexOf(true) + 1 }));
+    if (this._on("ice")) status.push(this._t("ice monitor!"));
+    if (burning) status.push(this._t(firePump ? "fireplace pump running" : "fireplace burning"));
+    if (solarPump) status.push(this._t("solar pump running"));
     $("statusline").textContent = status.join("  ·  ");
 
     // --- refrigerant loop
@@ -956,12 +1080,12 @@ class LWZSchematicCard extends HTMLElement {
     fireg.classList.toggle("fireoff", !burning);
     fireg.classList.toggle("fanon", fireFan);
     $("firePumpG").classList.toggle("running", firePump);
-    $("fanTxt").textContent = fireFan ? "fan on" : "fan off";
+    $("fanTxt").textContent = this._t(fireFan ? "fan on" : "fan off");
     this._pipe("f_out", firePump ? tFire : null, firePump);
     // the jacket sensor sits on the exit pipe and cools down when the pump stops
     const fw = $("v_fire_water");
     fw.setAttribute("opacity", firePump ? "1" : ".5");
-    if (!firePump && tFire !== null) this._setText("fire_water", `${tFire.toFixed(0)} °C · off`);
+    if (!firePump && tFire !== null) this._setText("fire_water", this._t("{v} °C · off", { v: tFire.toFixed(0) }));
     this._pipe("f_ret", firePump ? (tRet ?? null) : null, firePump);
 
     // data freshness: newest update among the LWZ's own entities
@@ -975,7 +1099,7 @@ class LWZSchematicCard extends HTMLElement {
       const ageMin = (Date.now() - lastMs) / 60000;
       const stale = ageMin > Number(c.stale_minutes);
       const hhmm = new Date(lastMs).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
-      upd.textContent = stale ? `⚠ LWZ data stale: last update ${hhmm} (${Math.round(ageMin)} min ago)` : `LWZ data: ${hhmm}`;
+      upd.textContent = stale ? this._t("⚠ LWZ data stale: last update {t} ({m} min ago)", { t: hhmm, m: Math.round(ageMin) }) : this._t("LWZ data: {t}", { t: hhmm });
       upd.setAttribute("fill", stale ? "#ff9800" : "var(--secondary-text-color)");
       upd.setAttribute("opacity", stale ? "1" : ".7");
     }

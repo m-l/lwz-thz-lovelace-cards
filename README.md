@@ -486,7 +486,7 @@ views:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `title` | `LWZ heat pump` | Card title |
+| `title` | `LWZ heat pump` (translated) | Card title |
 | `solar` | `true` | Draw the collectors and solar heat exchanger |
 | `fireplace` | `true` | Draw the fireplace, its mixing valve and the logs counter |
 | `fire_mix_limit` | `42` | Temperature limit of the fireplace mixing valve, °C |
@@ -498,8 +498,10 @@ views:
 | `mode_control` | `true` | Operating-mode dropdown in the header; changes `select.lwz403_p_op_mode` (standby, manual and emergency ask for confirmation) |
 | `room_target` | none | Target for the indoor average: a number, an entity id, or a Jinja template (rendered live by Home Assistant). The average turns green inside the band, blue below, orange above |
 | `room_band` | `0.2` | ± around `room_target` counted as on target |
-| `house_labels.upper` / `.ground` | `Upstairs` / `Salon` | Labels of the two room sensors |
+| `house_labels.upper` / `.ground` | `Upstairs` / `Salon` (translated) | Labels of the two room sensors |
 | `entities.<key>` | see the top of `lwz-schematic-card.js` | Override any entity; `null` leaves it blank (`--`) |
+
+The card follows the Home Assistant user's language: Polish is built in, every other language falls back to English. Entity states shown as text (e.g. the DHW operating mode) are displayed as the integration reports them.
 
 The `lwz403_*` entities are the defaults from the `thz` integration. The
 house and fireplace keys (`upper`, `ground`, `feels`, `fire_*`, `logs_*`)
