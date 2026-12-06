@@ -189,7 +189,15 @@ where it matters (via `thz.read_raw_register` and each time entity's
 - **Apply** re-reads the affected slots first (so a stale entity can't hide
   that a slot is really unset) and reads them back afterwards; a mismatch is
   reported in the apply bar, success as "Written and verified".
-- **Unset slots are locked** by default. On the LWZ 403 SOL tested, the
+- **Whole-slot writes.** With a `thz` integration that provides
+  `thz.set_schedule_slot` and `thz.clear_schedule_slot`, Apply writes each
+  changed slot's Start and End together in **one** device write (and clears
+  both halves in one write). The card detects these services at runtime.
+  Then unset slots are editable too: on an LWZ 403 SOL (firmware 4.39) a
+  whole-slot write into an unset slot was accepted, while the per-field
+  write below was refused. Typing only one half of an unset slot is
+  rejected with "a slot needs both a Start and an End time".
+- **Without those services, unset slots are locked** by default. On the LWZ 403 SOL tested, the
   device refused writes into an unset slot ("register cannot be written over
   this interface"). The likely reason is that the integration writes Start
   and End as two separate read-modify-writes, so the first write produces a
@@ -199,9 +207,10 @@ where it matters (via `thz.read_raw_register` and each time entity's
   message. Create new slots on the panel, then edit
   them here. Set `allow_create_slots: true` to try anyway (for example with
   other firmware or a future pair-write in the integration).
-- **✕ (clear) asks for confirmation**, because a cleared slot may not be
-  re-creatable from Home Assistant, and the clear itself passes through the
-  same half-set state.
+- **✕ (clear) asks for confirmation.** Without the whole-slot services a
+  cleared slot may not be re-creatable from Home Assistant, and the clear
+  itself passes through the same half-set state; with them the slot is
+  cleared in one write.
 - **Read-only setpoints**: if an automation manages some of the
   Day/Night/Standby setpoints, list them in `readonly_setpoints` so they
   can't be changed here only to be overwritten later.
@@ -349,7 +358,7 @@ entities:
 | `entity_template` | `time.{prefix}_program_{family}_{day}_{slot}_{part}` | Full override for non-standard schedule entity IDs |
 | `entities` | *(none)* | `{ day, night, standby }` overrides for the three setpoint entity IDs |
 | `font_size` | `14` | Pixel font size for the card |
-| `allow_create_slots` | `false` | Allow typing into unset slots (refused by the firmware tested) |
+| `allow_create_slots` | `false` | Allow typing into unset slots without `thz.set_schedule_slot` (refused by the firmware tested); with that service they're always editable |
 | `confirm_clear` | `true` | Ask before clearing a slot with ✕ |
 | `verify_on_apply` | `true` | Re-read affected slots from the device before and after Apply |
 | `readonly_setpoints` | `[]` | Setpoints shown read-only, any of `day`, `night`, `standby` |

@@ -28,7 +28,14 @@
 // (FHEM's 00_THZ always writes a slot as one "HH:MM--HH:MM" pair). So new
 // slots are best created on the panel; set allow_create_slots: true to try
 // anyway. Clearing a slot goes through the same half-set state, so it asks
-// for confirmation first. An end time stored as 24:00
+// for confirmation first.
+//
+// With a thz integration that has thz.set_schedule_slot and
+// thz.clear_schedule_slot, the card writes each changed slot's Start and
+// End together in one device write instead (and clears both halves in one
+// write), so unset slots are editable and the half-set state never occurs.
+// The card detects the services at runtime and falls back to the
+// per-field writes above when they're missing. An end time stored as 24:00
 // (0x60) is shown as such, since <input type=time> can only display 00:00.
 //
 // Typing a time or a setpoint never writes to the device by itself -- it
@@ -734,7 +741,7 @@ class ThzScheduleCard extends HTMLElement {
   _onClearClick(id) {
     if (this._inputs[id].disabled) return;
     if (this._confirmClear) {
-      const msg = this._allowCreate
+      const msg = this._canCreate()
         ? `Clear ${this._label(id, false)} to "unset"?`
         : `Clear ${this._label(id, false)} to "unset"?\n\n` +
           "On the firmware tested, an unset slot could NOT be created again from Home " +
@@ -839,7 +846,7 @@ class ThzScheduleCard extends HTMLElement {
           // Not fatal: the write itself will report a real problem.
         }
       }
-      if (!this._allowCreate) {
+      if (!this._canCreate()) {
         const blocked = entries.filter(([id, v]) => v.kind === "time" && this._slotIsUnset(id));
         if (blocked.length) {
           this._applying = false;
@@ -864,7 +871,63 @@ class ThzScheduleCard extends HTMLElement {
     // generic "unknown error" from the service call. Applying sequentially
     // keeps at most one device write in flight at any moment.
     let failure = null;
-    for (const [id, { kind, value }] of entries) {
+
+    // Preferred path: one thz.set_schedule_slot / thz.clear_schedule_slot
+    // call per changed slot, so Start and End reach the device in a single
+    // write and the slot never passes through a half-set state. Setpoints
+    // (and every field, without these services) go through the per-field
+    // loop below.
+    let rest = entries;
+    if (this._hasSlotService()) {
+      rest = entries.filter(([, v]) => v.kind === "number");
+      const slotKeys = [];
+      for (const [id, v] of entries) {
+        if (v.kind === "number") continue;
+        const m = this._timeMeta[id];
+        const key = `${m.day}|${m.slot}`;
+        if (!slotKeys.includes(key)) slotKeys.push(key);
+      }
+      for (const key of slotKeys) {
+        if (failure) break;
+        const [day, slotStr] = key.split("|");
+        const slot = Number(slotStr);
+        const startId = this._entityIdFor(this._currentFamily, day, slot, "start");
+        const endId = this._entityIdFor(this._currentFamily, day, slot, "end");
+        const ps = this._pending[startId];
+        const pe = this._pending[endId];
+        const clearing = (ps && ps.kind === "time-clear") || (pe && pe.kind === "time-clear");
+        const typing = (ps && ps.kind === "time") || (pe && pe.kind === "time");
+        try {
+          if (clearing && typing) {
+            throw new Error("one half is staged to be cleared and the other to a time -- clear both or type both");
+          }
+          if (clearing) {
+            await this._hass.callService("thz", "clear_schedule_slot", { entity_id: startId });
+            written.push([startId, "time-clear", ""], [endId, "time-clear", ""]);
+            this._markApplied(startId, "");
+            this._markApplied(endId, "");
+          } else {
+            const start = ps ? ps.value : this._liveValues[startId];
+            const end = pe ? pe.value : this._liveValues[endId];
+            if (!start || !end) {
+              throw new Error("a slot needs both a Start and an End time");
+            }
+            await this._hass.callService("thz", "set_schedule_slot", {
+              entity_id: startId,
+              start,
+              end,
+            });
+            written.push([startId, "time", start], [endId, "time", end]);
+            this._markApplied(startId, start);
+            this._markApplied(endId, end);
+          }
+        } catch (err) {
+          failure = `${this._label(startId, false)}: ${describeError(err)}`;
+        }
+      }
+    }
+
+    for (const [id, { kind, value }] of failure ? [] : rest) {
       try {
         let appliedValue = value;
         if (kind === "time") {
@@ -946,6 +1009,26 @@ class ThzScheduleCard extends HTMLElement {
 
   // ---- device access / helpers ----
 
+  // thz.set_schedule_slot / thz.clear_schedule_slot write a whole slot in
+  // one device write (newer thz integration versions).
+  _hasSlotService() {
+    const thz = this._hass && this._hass.services && this._hass.services.thz;
+    return !!(thz && thz.set_schedule_slot && thz.clear_schedule_slot);
+  }
+
+  _canCreate() {
+    return this._allowCreate || this._hasSlotService();
+  }
+
+  _markApplied(id, value) {
+    delete this._pending[id];
+    this._liveValues[id] = value;
+    this._inputs[id].value = value;
+    this._inputs[id].classList.remove("dirty");
+    if (this._clearBtns[id]) this._clearBtns[id].classList.remove("dirty");
+    this._liveNotes[id].textContent = "";
+  }
+
   _label(id, withPart = true) {
     const m = this._timeMeta[id];
     if (!m) return id;
@@ -1002,13 +1085,14 @@ class ThzScheduleCard extends HTMLElement {
     }
 
     const dev = this._deviceSlot(id);
-    if (!pending && !this._allowCreate && this._slotIsUnset(id)) {
+    if (!pending && !this._canCreate() && this._slotIsUnset(id)) {
       input.disabled = true;
       if (this._clearBtns[id]) this._clearBtns[id].disabled = true;
       input.title =
         "This slot is unset. On the firmware tested the device refused writes into an unset " +
         "slot (Start and End are written separately, leaving a half-set slot) -- create it " +
-        "on the heat pump's own panel, then edit it here." +
+        "on the heat pump's own panel, then edit it here -- or update the thz integration " +
+        "to a version with thz.set_schedule_slot, which this card then uses to edit unset slots." +
         (dev ? "" : " If you just created it on the panel, press \u201cRead from device\u201d.");
       note.textContent = "unset";
       return;
