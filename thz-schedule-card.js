@@ -14,6 +14,23 @@
 // time later than its end time (e.g. 20:00 -> 02:00); this is native,
 // documented Stiebel Eltron behaviour, not a workaround.
 //
+// Robustness (2026-12): the card can read every slot straight from the
+// device (thz.read_raw_register, via each time entity's register_command
+// attribute) -- on demand ("Read from device") and around every Apply (a
+// pre-check before writing and a read-back afterwards). This matters
+// because the integration only re-reads program registers periodically, so
+// after an edit on the heat pump's own panel the entities can show stale
+// times for a while. Unset slots (device value 0x80) are locked by default:
+// on the LWZ 403 SOL tested (firmware 4.39) the device rejects a write into
+// an unset slot ("register cannot be written over this interface"). Most
+// likely it rejects the half-set slot that results, because the
+// integration writes Start and End as two separate read-modify-writes
+// (FHEM's 00_THZ always writes a slot as one "HH:MM--HH:MM" pair). So new
+// slots are best created on the panel; set allow_create_slots: true to try
+// anyway. Clearing a slot goes through the same half-set state, so it asks
+// for confirmation first. An end time stored as 24:00
+// (0x60) is shown as such, since <input type=time> can only display 00:00.
+//
 // Typing a time or a setpoint never writes to the device by itself -- it
 // only stages a pending edit (dimmed/highlighted). Nothing is sent until
 // "Apply"; "Discard" reverts all pending edits, whether they're times or
@@ -149,6 +166,36 @@ function describeError(err) {
   return String(err);
 }
 
+// Device encoding of a program slot: register answer bytes 4/5 are the
+// start/end in 15-minute "quarters" since midnight; 0x60 (96) = 24:00 and
+// 0x80 (128) or above = unset.
+const UNSET_QUARTER = 0x80;
+const END_OF_DAY_QUARTER = 96;
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function quartersToHHMM(q) {
+  if (q == null || q >= UNSET_QUARTER) return "";
+  return `${pad2(Math.floor(q / 4) % 24)}:${pad2((q % 4) * 15)}`;
+}
+
+function hhmmToQuarters(hhmm) {
+  const [h, m] = String(hhmm).split(":").map(Number);
+  return h * 4 + Math.round(m / 15);
+}
+
+function parseRegisterHex(hex) {
+  // Raw answer from thz.read_raw_register, e.g. "a10b1411343c":
+  // checksum, 3 command bytes, then start and end.
+  if (typeof hex !== "string" || hex.length < 12) return null;
+  const start = parseInt(hex.slice(8, 10), 16);
+  const end = parseInt(hex.slice(10, 12), 16);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  return { start, end };
+}
+
 class ThzScheduleCard extends HTMLElement {
   setConfig(config) {
     if (!config) throw new Error("Invalid configuration");
@@ -161,6 +208,14 @@ class ThzScheduleCard extends HTMLElement {
     this._days = config.days || DAY_DEFS;
     this._fontSize = config.font_size || 14;
     this._userTitle = config.title || null;
+    // Robustness options (see README).
+    this._allowCreate = config.allow_create_slots === true;
+    this._confirmClear = config.confirm_clear !== false;
+    this._verifyOnApply = config.verify_on_apply !== false;
+    this._readonlySetpoints = Array.isArray(config.readonly_setpoints)
+      ? config.readonly_setpoints.map((k) => String(k).toLowerCase())
+      : [];
+    this._readonlyNote = config.readonly_note || "managed by an automation";
 
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
@@ -214,6 +269,9 @@ class ThzScheduleCard extends HTMLElement {
     this._applyError = "";
     this._liveValues = {};
     this._numMeta = {};
+    this._device = {}; // register_command -> { start, end } as read from the device
+    this._deviceMsg = "";
+    this._verifying = false;
 
     this._buildStaticDom();
     if (this._hass) this._syncAll();
@@ -323,6 +381,17 @@ class ThzScheduleCard extends HTMLElement {
           border-radius: 6px; padding: 8px 10px; font-size: 0.85em; margin-bottom: 10px;
           line-height: 1.4;
         }
+        .device-bar {
+          display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+          margin-bottom: 10px; font-size: 0.85em; color: var(--secondary-text-color);
+        }
+        .device-bar button {
+          padding: 4px 10px; border-radius: 6px; font-size: 0.95em; cursor: pointer;
+          border: 1px solid var(--divider-color); background: transparent;
+          color: var(--primary-text-color); font-family: inherit;
+        }
+        .device-bar button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .live-note.differs { color: var(--warning-color, #ff9800); }
         .setpoints {
           display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 14px;
           padding-bottom: 12px; border-bottom: 1px solid var(--divider-color);
@@ -424,6 +493,10 @@ class ThzScheduleCard extends HTMLElement {
           finishing one field jumps you straight into the next.
         </div>
         <div class="missing-banner" style="display:none;"></div>
+        <div class="device-bar">
+          <button type="button" class="btn-read" title="Read every slot of this schedule straight from the heat pump">Read from device</button>
+          <span class="device-msg"></span>
+        </div>
         <div class="setpoints">${setpointCells}</div>
         <div class="grid-wrap">
           <table class="sched">
@@ -479,6 +552,9 @@ class ThzScheduleCard extends HTMLElement {
     this._applyBtn.addEventListener("click", () => this._onApply());
     this._familySelect = this.shadowRoot.querySelector(".family-select");
     this._familySelect.addEventListener("change", (ev) => this._onFamilyChange(ev.target.value));
+    this._readBtn = this.shadowRoot.querySelector(".btn-read");
+    this._deviceMsgEl = this.shadowRoot.querySelector(".device-msg");
+    this._readBtn.addEventListener("click", () => this._onReadDevice());
   }
 
   // ---- family switching ----
@@ -526,7 +602,8 @@ class ThzScheduleCard extends HTMLElement {
 
       let live;
       if (meta.kind === "time") {
-        live = fmtTimeState(stateObj);
+        const dev = this._deviceSlot(id);
+        live = dev ? dev.display : fmtTimeState(stateObj);
       } else {
         const min = stateObj.attributes.min;
         const max = stateObj.attributes.max;
@@ -560,6 +637,7 @@ class ThzScheduleCard extends HTMLElement {
         // time before the user's latest keystroke.
         this._fieldWasComplete[id] = input.value !== "";
       }
+      this._applyFieldConstraints(id, meta, stateObj, pending);
     }
 
     if (missing > 0) {
@@ -655,6 +733,15 @@ class ThzScheduleCard extends HTMLElement {
   // found in hass.states), only the clicked field is staged.
   _onClearClick(id) {
     if (this._inputs[id].disabled) return;
+    if (this._confirmClear) {
+      const msg = this._allowCreate
+        ? `Clear ${this._label(id, false)} to "unset"?`
+        : `Clear ${this._label(id, false)} to "unset"?\n\n` +
+          "On the firmware tested, an unset slot could NOT be created again from Home " +
+          "Assistant -- only on the heat pump's own panel. The clear itself may also be " +
+          "refused half-way (Start and End are written separately). Clear it anyway?";
+      if (!window.confirm(msg)) return;
+    }
 
     const meta = this._timeMeta[id];
     const otherPart = meta.part === "start" ? "end" : "start";
@@ -681,6 +768,10 @@ class ThzScheduleCard extends HTMLElement {
   }
 
   _syncApplyBar() {
+    if (this._deviceMsgEl) {
+      this._deviceMsgEl.textContent = this._deviceMsg || "";
+      this._readBtn.disabled = this._verifying || this._applying;
+    }
     const keys = Object.keys(this._pending);
     if (keys.length === 0 && !this._applying) {
       this._applyBar.style.display = "none";
@@ -730,6 +821,40 @@ class ThzScheduleCard extends HTMLElement {
     this._applyError = "";
     this._syncApplyBar();
 
+    // Registers touched by this Apply (schedule slots only).
+    const touchedRegs = [];
+    for (const [id, v] of entries) {
+      if (v.kind === "number") continue;
+      const r = this._registerFor(id);
+      if (r && !touchedRegs.includes(r)) touchedRegs.push(r);
+    }
+
+    // Pre-check: re-read every slot about to be written straight from the
+    // device, so a stale entity can't hide that the slot is actually unset.
+    if (this._verifyOnApply && touchedRegs.length) {
+      for (const r of touchedRegs) {
+        try {
+          this._device[r] = await this._readRegister(r);
+        } catch (_e) {
+          // Not fatal: the write itself will report a real problem.
+        }
+      }
+      if (!this._allowCreate) {
+        const blocked = entries.filter(([id, v]) => v.kind === "time" && this._slotIsUnset(id));
+        if (blocked.length) {
+          this._applying = false;
+          this._applyError =
+            `${blocked.map(([id]) => this._label(id)).join(", ")}: this slot is unset on the device. ` +
+            "The device refused writes into unset slots on the firmware tested (Start and End are " +
+            "written separately, which leaves a half-set slot) -- create it on the heat pump's " +
+            "panel, then edit it here (or set allow_create_slots: true to try anyway).";
+          this._syncAll();
+          return;
+        }
+      }
+    }
+    const written = [];
+
     // Sent one at a time, deliberately -- a schedule slot's Start and End
     // are two separate time.* entities that share one physical 4-byte
     // register on the device, and the integration's read-modify-write for
@@ -763,6 +888,7 @@ class ThzScheduleCard extends HTMLElement {
         // Optimistically reflect the write immediately rather than waiting
         // for the next poll to confirm it -- clear the pending edit and its
         // dirty styling, and show the (possibly clamped) applied value.
+        written.push([id, kind, value]);
         delete this._pending[id];
         this._liveValues[id] = appliedValue;
         this._inputs[id].value = appliedValue;
@@ -775,9 +901,190 @@ class ThzScheduleCard extends HTMLElement {
       }
     }
 
+    // Read-back: confirm the device really stored what was sent.
+    if (this._verifyOnApply && touchedRegs.length) {
+      const problems = [];
+      for (const r of touchedRegs) {
+        try {
+          this._device[r] = await this._readRegister(r);
+        } catch (_e) {
+          problems.push(`${r}: read-back failed`);
+        }
+      }
+      let checked = 0;
+      for (const [id, kind, value] of written) {
+        if (kind === "number") continue;
+        const r = this._registerFor(id);
+        const dev = r && this._device[r];
+        if (!dev) continue;
+        checked++;
+        const part = this._timeMeta[id].part;
+        const actual = part === "start" ? dev.start : dev.end;
+        let ok;
+        if (kind === "time-clear") {
+          ok = actual >= UNSET_QUARTER;
+        } else {
+          const want = hhmmToQuarters(value);
+          ok = actual === want || (part === "end" && want === 0 && actual === END_OF_DAY_QUARTER);
+        }
+        if (!ok) {
+          const got = actual >= UNSET_QUARTER ? "unset" : actual === END_OF_DAY_QUARTER ? "24:00" : quartersToHHMM(actual);
+          problems.push(`${this._label(id)}: device has ${got}, expected ${kind === "time-clear" ? "unset" : value}`);
+        }
+      }
+      if (problems.length) {
+        failure = (failure ? failure + " | " : "") + "Read-back mismatch -- " + problems.join("; ");
+      } else if (checked) {
+        this._deviceMsg = `Written and verified on the device (${checked} field${checked === 1 ? "" : "s"}).`;
+      }
+    }
+
     this._applying = false;
     this._applyError = failure || "";
+    this._syncAll();
+  }
+
+  // ---- device access / helpers ----
+
+  _label(id, withPart = true) {
+    const m = this._timeMeta[id];
+    if (!m) return id;
+    const day = (this._days.find((d) => d.key === m.day) || {}).label || m.day;
+    return `${day} slot ${m.slot + 1}${withPart ? " " + m.part : ""}`;
+  }
+
+  _pairId(id) {
+    const m = this._timeMeta[id];
+    return this._entityIdFor(this._currentFamily, m.day, m.slot, m.part === "start" ? "end" : "start");
+  }
+
+  _registerFor(id) {
+    const st = this._hass && this._hass.states[id];
+    return (st && st.attributes && st.attributes.register_command) || null;
+  }
+
+  // Device-read view of one time field, or null when this slot hasn't been
+  // read from the device in this session. `display` is what the time input
+  // can show (24:00 -> "00:00", unset -> ""); `label` is the true value.
+  _deviceSlot(id) {
+    const reg = this._registerFor(id);
+    const dev = reg ? this._device[reg] : null;
+    if (!dev) return null;
+    const q = this._timeMeta[id].part === "start" ? dev.start : dev.end;
+    const unset = dev.start >= UNSET_QUARTER && dev.end >= UNSET_QUARTER;
+    if (q >= UNSET_QUARTER) return { display: "", label: "unset", unset };
+    if (q === END_OF_DAY_QUARTER) return { display: "00:00", label: "24:00", unset };
+    const hhmm = quartersToHHMM(q);
+    return { display: hhmm, label: hhmm, unset };
+  }
+
+  _slotIsUnset(id) {
+    const dev = this._deviceSlot(id);
+    if (dev) return dev.unset;
+    const st = this._hass.states[id];
+    const pst = this._hass.states[this._pairId(id)];
+    return !fmtTimeState(st) && !fmtTimeState(pst);
+  }
+
+  _applyFieldConstraints(id, meta, stateObj, pending) {
+    const input = this._inputs[id];
+    const note = this._liveNotes[id];
+    note.classList.remove("differs");
+
+    if (meta.kind === "number") {
+      const sp = this._setpoints.find((x) => x.entityId === id);
+      if (sp && this._readonlySetpoints.includes(sp.key)) {
+        input.disabled = true;
+        input.title = `Read-only in this card: ${this._readonlyNote}`;
+        if (!pending) note.textContent = this._readonlyNote;
+      }
+      return;
+    }
+
+    const dev = this._deviceSlot(id);
+    if (!pending && !this._allowCreate && this._slotIsUnset(id)) {
+      input.disabled = true;
+      if (this._clearBtns[id]) this._clearBtns[id].disabled = true;
+      input.title =
+        "This slot is unset. On the firmware tested the device refused writes into an unset " +
+        "slot (Start and End are written separately, leaving a half-set slot) -- create it " +
+        "on the heat pump's own panel, then edit it here." +
+        (dev ? "" : " If you just created it on the panel, press \u201cRead from device\u201d.");
+      note.textContent = "unset";
+      return;
+    }
+
+    if (!pending && dev) {
+      const haVal = fmtTimeState(stateObj);
+      if (dev.label === "24:00") {
+        note.textContent = haVal === "00:00" ? "24:00" : `24:00 (HA: ${haVal || "unset"})`;
+        if (haVal !== "00:00") note.classList.add("differs");
+      } else if (haVal !== dev.display) {
+        note.textContent = `HA shows ${haVal || "unset"}`;
+        note.classList.add("differs");
+      }
+    }
+  }
+
+  async _readRegister(command) {
+    const res = await this._hass.callWS({
+      type: "call_service",
+      domain: "thz",
+      service: "read_raw_register",
+      service_data: { command },
+      return_response: true,
+    });
+    const parsed = parseRegisterHex(res && res.response && res.response.hex);
+    if (!parsed) throw new Error(`Unexpected answer for register ${command}`);
+    return parsed;
+  }
+
+  _familyRegisters() {
+    const regs = [];
+    for (const id of Object.keys(this._timeMeta)) {
+      const r = this._registerFor(id);
+      if (r && !regs.includes(r)) regs.push(r);
+    }
+    return regs;
+  }
+
+  async _onReadDevice() {
+    if (this._verifying || this._applying) return;
+    const regs = this._familyRegisters();
+    if (!regs.length) {
+      this._deviceMsg =
+        "The schedule entities carry no register_command attribute -- reading from the device " +
+        "needs a recent lwz-thz-403 integration.";
+      this._syncAll();
+      return;
+    }
+    this._verifying = true;
+    this._deviceMsg = `Reading ${regs.length} slots from the device\u2026`;
     this._syncApplyBar();
+    let failed = 0;
+    for (const r of regs) {
+      // One at a time, like Apply: keeps a single request on the wire.
+      try {
+        this._device[r] = await this._readRegister(r);
+      } catch (_e) {
+        failed++;
+      }
+    }
+    this._verifying = false;
+    let differ = 0;
+    for (const id of Object.keys(this._timeMeta)) {
+      const dev = this._deviceSlot(id);
+      const st = this._hass.states[id];
+      if (dev && st && fmtTimeState(st) !== dev.display) differ++;
+    }
+    const t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    this._deviceMsg =
+      `Read from device at ${t}` +
+      (failed ? `; ${failed} slot(s) could not be read` : "") +
+      (differ
+        ? ` -- ${differ} field(s) differ from Home Assistant; the device values are shown.`
+        : " -- matches Home Assistant.");
+    this._syncAll();
   }
 }
 

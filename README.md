@@ -145,22 +145,67 @@ explicitly interprets start > end as spanning into the next day), not a
 workaround, so the card doesn't do anything special for it: just type the
 times in either order.
 
-### Individual weekdays only — a known, unresolved edge case
+### Individual weekdays vs. the Mo-Fr / Sa-So / Mo-So groups
 
 This card only reads and writes the seven **individual weekday** registers
 per slot (`..._Mo_0`, `..._Tu_0`, ... `..._So_0`, and `_1`/`_2`). The
-integration's register map separately exposes `Mo-Fr`/`Sa-So`/`Mo-So`
-"group" registers at their own, independent addresses — these are a
-convenience the device also offers, not an alias for the individual days.
-Whether the device's firmware gives one of these two representations
-priority if both are set and disagree for the same real day could not be
-confirmed from the official documentation, the integration's source, or a
-search of the FHEM/LWZ community forums. Because this card never writes to
-the `Mo-Fr`/`Sa-So`/`Mo-So` registers itself, this only matters if you (or
-a previous configuration) also set a group schedule via the device's own
-menu or via those registers directly — if so, check the device's own menu
-once to make sure nothing there conflicts with what you set here, or clear
-it first.
+`Mo-Fr`/`Sa-So`/`Mo-So` "group" registers live at their own addresses and
+are best understood as **entry shortcuts of the device's own panel**, not
+as part of the active program:
+
+- The firmware runs the program from the **individual days**. This was
+  already the working hypothesis of the FHEM `00_THZ` module's author, and
+  it matched what was observed on an LWZ 403 SOL (firmware 4.39): the
+  individual days changed the active setpoint, the group registers did not.
+- When you enter a group on the **panel**, the panel copies it into the
+  individual days, but only the slots whose value actually changed. A group
+  slot that already held the same value (for example because it had been
+  written over the service interface before) is **not** copied again; enter
+  a different value, save, then the intended one.
+- A group written **over the service interface** is stored, but nothing is
+  copied to the days. FHEM's module handles this in software by writing
+  the individual days itself when you set a group.
+
+So: edit the days (this card), or use the panel's groups; don't rely on
+the group entities in Home Assistant, which can show stale or misleading
+values.
+
+### Reading from the device, unset slots, and verification
+
+The integration re-reads the program registers only periodically, so
+right after an edit on the heat pump's panel the `time.*` entities can show
+old values for a while. The card therefore talks to the device directly
+where it matters (via `thz.read_raw_register` and each time entity's
+`register_command` attribute):
+
+- **Read from device** reads every slot of the shown family straight from
+  the heat pump and shows the device values; fields where Home Assistant
+  still shows something else get an orange "HA shows ..." note. An end time
+  stored as 24:00 is shown as such (a time input can only display 00:00).
+- **Apply** re-reads the affected slots first (so a stale entity can't hide
+  that a slot is really unset) and reads them back afterwards; a mismatch is
+  reported in the apply bar, success as "Written and verified".
+- **Unset slots are locked** by default. On the LWZ 403 SOL tested, the
+  device refused writes into an unset slot ("register cannot be written over
+  this interface"). The likely reason is that the integration writes Start
+  and End as two separate read-modify-writes, so the first write produces a
+  half-set slot (time--unset) that the firmware rejects; FHEM always writes a
+  slot as one `HH:MM--HH:MM` pair. Create new slots on the panel, then edit
+  them here. Set `allow_create_slots: true` to try anyway (for example with
+  other firmware or a future pair-write in the integration).
+- **✕ (clear) asks for confirmation**, because a cleared slot may not be
+  re-creatable from Home Assistant, and the clear itself passes through the
+  same half-set state.
+- **Read-only setpoints**: if an automation manages some of the
+  Day/Night/Standby setpoints, list them in `readonly_setpoints` so they
+  can't be changed here only to be overwritten later.
+
+```yaml
+type: custom:thz-schedule-card
+family: hc1
+readonly_setpoints: [day, night]
+readonly_note: managed by the G12w heating automations
+```
 
 ### Prerequisites
 
@@ -298,6 +343,11 @@ entities:
 | `entity_template` | `time.{prefix}_program_{family}_{day}_{slot}_{part}` | Full override for non-standard schedule entity IDs |
 | `entities` | *(none)* | `{ day, night, standby }` overrides for the three setpoint entity IDs |
 | `font_size` | `14` | Pixel font size for the card |
+| `allow_create_slots` | `false` | Allow typing into unset slots (refused by the firmware tested) |
+| `confirm_clear` | `true` | Ask before clearing a slot with ✕ |
+| `verify_on_apply` | `true` | Re-read affected slots from the device before and after Apply |
+| `readonly_setpoints` | `[]` | Setpoints shown read-only, any of `day`, `night`, `standby` |
+| `readonly_note` | `managed by an automation` | Note shown under read-only setpoints |
 
 ### Clearing a slot to "unset"
 
@@ -310,6 +360,12 @@ Start+End pair, so an "unset" start with a real end (or vice versa)
 wouldn't describe anything — clicking ✕ once takes care of both. If the
 other half's entity happens not to exist at all, only the one you clicked
 is staged.
+
+The card asks for confirmation first (`confirm_clear`): on the firmware
+tested, an unset slot could not be created again from Home Assistant, and
+the clear writes Start and End one after the other, so it can be refused
+half-way. Prefer clearing on the panel. See *Reading from the device, unset
+slots, and verification* above.
 
 This goes through a dedicated `thz.clear_value` service rather than Home
 Assistant's built-in `time.set_value`, since that service's schema
