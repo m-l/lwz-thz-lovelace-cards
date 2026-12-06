@@ -55,7 +55,10 @@ const LWZ_DEFAULT_ENTITIES = {
   p_nd: "sensor.lwz403_p_nd",
   p_hd: "sensor.lwz403_p_hd",
   compressor: "binary_sensor.lwz403_compressor",
-  defrost: "binary_sensor.lwz403_defrost",
+  // thz's own defrost bit never changes on some units; the LWZ package's
+  // detected sensor is used too (either one on = defrost)
+  defrost: "binary_sensor.lwz403_defrost_detected",
+  defrost_raw: "binary_sensor.lwz403_defrost",
   ice: "binary_sensor.lwz403_evaporator_ice_monitor",
   // ventilation
   fan_main: "sensor.lwz403_main_ventilator_power",   // expelled-air (heat pump) fan, P48 speed %
@@ -69,6 +72,11 @@ const LWZ_DEFAULT_ENTITIES = {
   heat_set: "sensor.lwz403_heat_set_temp",
   heat_temp: "sensor.lwz403_heat_temp",
   integral: "sensor.lwz403_integral_heat",
+  // COP sensors (template sensors from the LWZ package; optional). If missing,
+  // the card still computes COP itself and a click opens the electric power instead.
+  cop: "sensor.lwz403_cop",
+  cop_hc_day: "sensor.lwz403_cop_heating_today",
+  cop_dhw_day: "sensor.lwz403_cop_dhw_today",
   flow_prop: "number.lwz403_p19_flow_proportion_hc1",   // P19: weight of flow vs return in the HC actual value
   dhw_mode: "binary_sensor.lwz403_heating_dhw",
   hc_mode: "binary_sensor.lwz403_heating_hc",
@@ -433,7 +441,7 @@ class LWZSchematicCard extends HTMLElement {
   <text class="ts" x="410" y="245" text-anchor="middle">hot gas</text>
   ${lwzVal("hot_gas", 410, 266, "t")}
   ${lwzVal("pel_c", 410, 296, "tb", "middle", "pel")}
-  <text id="v_cop_c" class="tb" x="410" y="326" text-anchor="middle">--</text>
+  <text id="v_cop_c" data-e="cop" class="tb v" x="410" y="326" text-anchor="middle">--</text>
 
   <!-- expansion valve -->
   <path d="M412,392 L468,418 L468,392 L412,418 Z" class="unit"/>
@@ -580,18 +588,18 @@ class LWZSchematicCard extends HTMLElement {
   <text class="tl" x="32" y="530">Now</text>
   <text class="ts" x="32" y="555">electric</text>${lwzVal("pel", 160, 555, "t", "end")}
   <text class="ts" x="32" y="579">heat</text>${lwzVal("qc", 160, 579, "t", "end")}
-  <text class="ts" x="32" y="603">COP</text><text id="v_cop" class="t" x="160" y="603" text-anchor="end">--</text>
+  <text class="ts" x="32" y="603">COP</text><text id="v_cop" data-e="cop" class="t v" x="160" y="603" text-anchor="end">--</text>
 
   <text class="tl" x="184" y="530">Heating today</text>
   <text class="ts" x="184" y="555">electric</text>${lwzVal("el_hc_day", 312, 555, "t", "end")}
   <text class="ts" x="184" y="579">heat</text>${lwzVal("heat_hc_day", 312, 579, "t", "end")}
-  <text class="ts" x="184" y="603">COP</text><text id="v_cop_hc" class="t" x="312" y="603" text-anchor="end">--</text>
+  <text class="ts" x="184" y="603">COP</text><text id="v_cop_hc" data-e="cop_hc_day" class="t v" x="312" y="603" text-anchor="end">--</text>
   <text class="ts" x="184" y="627">recovered</text>${lwzVal("recovered_day", 312, 627, "t", "end")}
 
   <text class="tl" x="334" y="530">DHW today</text>
   <text class="ts" x="334" y="555">electric</text>${lwzVal("el_dhw_day", 452, 555, "t", "end")}
   <text class="ts" x="334" y="579">heat</text>${lwzVal("heat_dhw_day", 452, 579, "t", "end")}
-  <text class="ts" x="334" y="603">COP</text><text id="v_cop_dhw" class="t" x="452" y="603" text-anchor="end">--</text>
+  <text class="ts" x="334" y="603">COP</text><text id="v_cop_dhw" data-e="cop_dhw_day" class="t v" x="452" y="603" text-anchor="end">--</text>
 
   <!-- heat_set/heat_temp are the controlled heating-circuit values, not the flow:
        actual = P19 share of flow + rest of return -->
@@ -622,7 +630,10 @@ class LWZSchematicCard extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-e]").forEach((el) => {
       el.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        const entityId = this._config.entities[el.dataset.e];
+        let key = el.dataset.e;
+        const copFallback = { cop: "pel", cop_hc_day: "el_hc_day", cop_dhw_day: "el_dhw_day" };
+        if (copFallback[key] && !this._st(key)) key = copFallback[key];
+        const entityId = this._config.entities[key];
         if (!entityId) return;
         this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId } }));
       });
@@ -682,7 +693,7 @@ class LWZSchematicCard extends HTMLElement {
     const c = this._config;
 
     const comp = this._on("compressor");
-    const defrost = this._on("defrost");
+    const defrost = this._on("defrost") || this._on("defrost_raw");
     const dhwMode = this._on("dhw_mode");
     const hcMode = this._on("hc_mode");
     const hcPump = this._on("hc_pump") || this._on("hc_pump2");
