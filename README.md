@@ -182,6 +182,10 @@ where it matters (via `thz.read_raw_register` and each time entity's
   the heat pump and shows the device values; fields where Home Assistant
   still shows something else get an orange "HA shows ..." note. An end time
   stored as 24:00 is shown as such (a time input can only display 00:00).
+  Typing 00:00 as an **End** is safe: the `thz` integration encodes a
+  schedule end of 00:00 as 96 (0x60 = 24:00, end of day), the same value
+  FHEM's `time2quaters` and the device's own panel use; a **Start** of
+  00:00 stays 0.
 - **Apply** re-reads the affected slots first (so a stale entity can't hide
   that a slot is really unset) and reads them back afterwards; a mismatch is
   reported in the apply bar, success as "Written and verified".
@@ -189,8 +193,10 @@ where it matters (via `thz.read_raw_register` and each time entity's
   device refused writes into an unset slot ("register cannot be written over
   this interface"). The likely reason is that the integration writes Start
   and End as two separate read-modify-writes, so the first write produces a
-  half-set slot (time--unset) that the firmware rejects; FHEM always writes a
-  slot as one `HH:MM--HH:MM` pair. Create new slots on the panel, then edit
+  half-set slot (time--unset) that the firmware rejects (the integration's
+  schedule time entity writes "the start or end byte, keeping the other
+  one"); FHEM always writes a slot as one `HH:MM--HH:MM` pair in a single
+  message. Create new slots on the panel, then edit
   them here. Set `allow_create_slots: true` to try anyway (for example with
   other firmware or a future pair-write in the integration).
 - **✕ (clear) asks for confirmation**, because a cleared slot may not be
