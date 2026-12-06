@@ -64,6 +64,10 @@ const LWZ_DEFAULT_ENTITIES = {
   fan_main: "sensor.lwz403_main_ventilator_power",   // expelled-air (heat pump) fan, P48 speed %
   fan_in: "sensor.lwz403_input_ventilator_power",
   fan_out: "sensor.lwz403_output_ventilator_power",
+  // measured fan speeds (Hz); only used for how fast the fan icons spin
+  fan_main_hz: "sensor.lwz403_main_ventilator_speed",
+  fan_in_hz: "sensor.lwz403_input_ventilator_speed",
+  fan_out_hz: "sensor.lwz403_output_ventilator_speed",
   // water side
   flow: "sensor.lwz403_flow_temp",
   ret: "sensor.lwz403_return_temp",
@@ -183,6 +187,10 @@ const LWZ_CSS = `
   .rotor { transform-box: fill-box; transform-origin: center; }
   .running .rotor { animation: lwzspin 1.1s linear infinite; }
   .running > circle.unit { fill: rgba(102,187,106,.35); stroke: #66bb6a; }
+  .fan .rotor path { fill: var(--secondary-text-color); opacity: .55; }
+  .fanspin .rotor { animation: lwzspin var(--spin, 1s) linear infinite; }
+  .fanspin .rotor path { fill: #4fc3f7; opacity: 1; }
+  .fanspin > circle.unit { stroke: #4fc3f7; }
   @keyframes lwzspin { to { transform: rotate(360deg); } }
   .on-glow { filter: drop-shadow(0 0 6px rgba(255,140,0,.9)); }
   .chip { font-size: 12.5px; }
@@ -208,7 +216,7 @@ const LWZ_CSS = `
              border-radius: 6px; padding: 3px 6px; cursor: pointer; }
   .modebox select:disabled { opacity: .5; cursor: progress; }
   @media (prefers-reduced-motion: reduce) {
-    .flowing .dash, .running .rotor, .airflow .air, .burning .flame, .fanon .hotair, .defrost-on { animation: none; }
+    .flowing .dash, .running .rotor, .fanspin .rotor, .airflow .air, .burning .flame, .fanon .hotair, .defrost-on { animation: none; }
   }
 `;
 
@@ -232,6 +240,20 @@ function lwzPump(id, e, x, y, r = 14) {
   return `<g id="${id}" data-e="${e}" class="v">
     <circle class="unit" cx="${x}" cy="${y}" r="${r}"/>
     <g class="rotor"><path d="M${x - a},${y} h${2 * a} M${x},${y - a} v${2 * a}" stroke="var(--primary-text-color)" stroke-width="3" stroke-linecap="round"/></g>
+  </g>`;
+}
+
+// A fan symbol (housing + three blades) centred at x,y. Spins with .fanspin;
+// the speed comes from the --spin custom property set in _update.
+function lwzFan(id, e, x, y, r = 10) {
+  const b = r * 0.82;
+  let blades = "";
+  for (let k = 0; k < 3; k++) {
+    blades += `<path d="M${x},${y} C${x + b * 0.15},${y - b * 0.7} ${x + b * 0.75},${y - b * 0.75} ${x + b * 0.8},${y - b * 0.2} Z" transform="rotate(${k * 120} ${x} ${y})"/>`;
+  }
+  return `<g id="${id}" data-e="${e}" class="v fan">
+    <circle class="unit" cx="${x}" cy="${y}" r="${r}"/>
+    <g class="rotor"><circle cx="${x}" cy="${y}" r="${b}" fill="none" stroke="none"/>${blades}</g>
   </g>`;
 }
 
@@ -398,14 +420,17 @@ class LWZSchematicCard extends HTMLElement {
     <path class="air" d="M130,220 H192"/><path class="air" d="M130,248 H192"/><path class="air" d="M130,276 H192"/>
   </g>
   <text class="ts" x="30" y="240">HP fan</text>
+  ${lwzFan("fanMainG", "fan_main", 106, 251, 14)}
   ${lwzVal("fan_main", 30, 262, "t", "start")}
 
   <!-- ventilation -->
   <g class="${hide(c.ventilation)}">
     <rect class="box" x="16" y="305" width="158" height="118" rx="12"/>
     <text class="tl" x="95" y="330" text-anchor="middle">Ventilation</text>
-    <text class="ts" x="30" y="362">supply</text>${lwzVal("fan_in", 160, 362, "t", "end")}
-    <text class="ts" x="30" y="392">exhaust</text>${lwzVal("fan_out", 160, 392, "t", "end")}
+    ${lwzFan("fanInG", "fan_in", 37, 357, 10)}
+    ${lwzFan("fanOutG", "fan_out", 37, 387, 10)}
+    <text class="ts" x="54" y="362">supply</text>${lwzVal("fan_in", 160, 362, "t", "end")}
+    <text class="ts" x="54" y="392">exhaust</text>${lwzVal("fan_out", 160, 392, "t", "end")}
   </g>
 
   <!-- refrigerant pipes -->
@@ -721,6 +746,19 @@ class LWZSchematicCard extends HTMLElement {
     this._setText("fan_main", this._fmt("fan_main", 0, "%"));
     this._setText("fan_in", this._fmt("fan_in", 0, "%"));
     this._setText("fan_out", this._fmt("fan_out", 0, "%"));
+    // Fan icons: spinning while the drive level is above 0; the measured
+    // speed (Hz) only scales the animation (12/Hz s per turn, clamped).
+    for (const [g, k] of [["fanMainG", "fan_main"], ["fanInG", "fan_in"], ["fanOutG", "fan_out"]]) {
+      const el = this.shadowRoot.getElementById(g);
+      if (!el) continue;
+      const pw = this._num(k), hz = this._num(`${k}_hz`);
+      const on = (pw || 0) > 0 || (pw === null && (hz || 0) > 0);
+      el.classList.toggle("fanspin", on);
+      if (on) {
+        const dur = hz ? 12 / hz : 40 / Math.max(pw || 1, 1);
+        el.style.setProperty("--spin", `${Math.min(2.5, Math.max(0.35, dur)).toFixed(2)}s`);
+      }
+    }
     this._setText("evap", this._fmt("evap"));
     this._setText("p_nd", `LP ${this._fmt("p_nd", 1)}`);
     this._setText("condenser", this._fmt("condenser"));
