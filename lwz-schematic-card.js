@@ -69,6 +69,7 @@ const LWZ_DEFAULT_ENTITIES = {
   heat_set: "sensor.lwz403_heat_set_temp",
   heat_temp: "sensor.lwz403_heat_temp",
   integral: "sensor.lwz403_integral_heat",
+  flow_prop: "number.lwz403_p19_flow_proportion_hc1",   // P19: weight of flow vs return in the HC actual value
   dhw_mode: "binary_sensor.lwz403_heating_dhw",
   hc_mode: "binary_sensor.lwz403_heating_hc",
   hc_pump: "binary_sensor.lwz403_pump_hc",
@@ -592,9 +593,12 @@ class LWZSchematicCard extends HTMLElement {
   <text class="ts" x="334" y="579">heat</text>${lwzVal("heat_dhw_day", 452, 579, "t", "end")}
   <text class="ts" x="334" y="603">COP</text><text id="v_cop_dhw" class="t" x="452" y="603" text-anchor="end">--</text>
 
-  <text class="tl" x="474" y="530">Flow temp</text>
+  <!-- heat_set/heat_temp are the controlled heating-circuit values, not the flow:
+       actual = P19 share of flow + rest of return -->
+  <text class="tl" x="474" y="530">HC temp</text>
   <text class="ts" x="474" y="555">target</text>${lwzVal("heat_set", 594, 555, "t", "end")}
   <text class="ts" x="474" y="579">actual</text>${lwzVal("heat_temp", 594, 579, "t", "end")}
+  <text id="hcMix" class="ts v" data-e="flow_prop" x="594" y="627" font-size="10.5" text-anchor="end"></text>
   <g class="${hide(c.fireplace)}">
     <text class="ts" x="474" y="603">logs today</text><text id="v_logs" class="t v" data-e="logs_today" x="594" y="603" text-anchor="end">--</text>
   </g>
@@ -745,6 +749,10 @@ class LWZSchematicCard extends HTMLElement {
     this._setText("recovered_day", this._kwh("recovered_day"));
     this._setText("heat_set", this._fmt("heat_set"));
     this._setText("heat_temp", this._fmt("heat_temp"));
+    {
+      const fp = this._num("flow_prop");
+      $("hcMix").textContent = fp === null ? "" : `actual = ${fp.toFixed(0)}% flow + ${(100 - fp).toFixed(0)}% ret.`;
+    }
     const logs = this._num("logs_today"), lfc = this._num("logs_fc");
     this._setText("logs", `${logs === null ? "--" : logs}${lfc === null ? "" : ` / ~${lfc}`}`);
     $("solarTxt").textContent = solarPump ? "solar pump on" : "collectors";

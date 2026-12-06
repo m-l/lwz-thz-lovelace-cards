@@ -353,7 +353,10 @@ tank on the cold-water line charged by the fireplace.
 - Compressor and pumps spin while running, booster stages glow, flames
   flicker while the fireplace burns.
 - Stats panel: live electric/thermal power and COP, today's heating and
-  DHW energy with daily COP, the heating curve's flow target/actual.
+  DHW energy with daily COP, and the heating-circuit target/actual
+  (`heat_set_temp` / `heat_temp`). The actual value is the LWZ's controlled
+  variable, a blend of flow and return weighted by P19 (flow proportion),
+  not the flow temperature itself.
 - Click any value, pump, booster stage or the compressor to open Home
   Assistant's standard more-info dialog (history, attributes, logbook).
 - Built once and updated in place, so animations don't restart on every
