@@ -352,7 +352,7 @@ class LWZSchematicCard extends HTMLElement {
       Array.from({ length: 21 }, (_, i) => `<line x1="${x0}" x2="${x1}" y1="${122 + i * 15}" y2="${122 + i * 15}" stroke="var(--divider-color, #999)" stroke-width="1.2"/>`).join("");
 
     // DHW coil: enters the cylinder from the left at y 330, 5 turns down, leaves at y 455
-    const coil = `M780,220 V330 H830${lwzCoil(830, 330, 60, 5, 24)} V455`;
+    const coil = `M780,220 V290 H830${lwzCoil(830, 290, 60, 5, 24)}`;   // exits at y 410 = return line height
 
     this.shadowRoot.innerHTML = `
 <style>${LWZ_CSS}</style>
@@ -477,25 +477,24 @@ class LWZSchematicCard extends HTMLElement {
   ${lwzPipe("w_ret_up", "M1400,379 H950 V540", { gap: true })}
   ${lwzPipe("w_ret_gr", "M1400,629 H950 V540", { gap: true })}
   ${lwzPipe("w_ret_j", "M950,540 V500")}
-  ${lwzPipe("w_ret_hc", "M950,500 H790 V455")}
-  ${lwzPipe("w_ret", "M790,455 V410 H775")}
+  ${lwzPipe("w_ret_hc", "M950,500 H790 V410")}
+  ${lwzPipe("w_ret", "M790,410 H775")}
   ${lwzPipe("w_ret2", "M715,410 H620")}
   <!-- DHW coil branch -->
   ${lwzPipe("w_coil0", "M780,140 V188")}
   <!-- cylinder -->
-  <text class="tl" x="804" y="222">Hot water</text>
-  <rect x="800" y="230" width="130" height="240" rx="24" fill="url(#lwzTank)" opacity=".35"/>
-  <rect class="outline" x="800" y="230" width="130" height="240" rx="24"/>
+  <text class="tl" x="865" y="177" text-anchor="middle">Hot water 200 l</text>
+  <rect x="800" y="185" width="130" height="240" rx="24" fill="url(#lwzTank)" opacity=".35"/>
+  <rect class="outline" x="800" y="185" width="130" height="240" rx="24"/>
   ${lwzPipe("w_coil", coil)}
-  ${lwzPipe("w_coil_ret", "M830,455 H790")}
-  ${lwzVal("dhw", 865, 280, "tb")}
-  ${lwzVal("dhw_set", 865, 300, "ts")}
-  ${lwzVal("dhw_op_mode", 865, 316, "ts", "middle")}
-  <text class="ts" x="865" y="460" text-anchor="middle">200 l</text>
-  ${lwzPipe("w_dhwout", "M902,230 V180 H929 V187", { thin: true })}
+  ${lwzPipe("w_coil_ret", "M830,410 H790")}
+  ${lwzVal("dhw", 865, 235, "tb")}
+  ${lwzVal("dhw_set", 865, 255, "ts")}
+  ${lwzVal("dhw_op_mode", 865, 271, "ts", "middle")}
+  ${lwzPipe("w_dhwout", "M930,215 H948 V226", { thin: true })}
   <g data-e="dhw" class="v">
-    <path d="M902,180 V168 M893,166 H911" stroke="var(--secondary-text-color)" stroke-width="3" stroke-linecap="round" fill="none"/>
-    <circle cx="902" cy="180" r="5" class="unit"/>
+    <path d="M942,215 V203 M934,201 H950" stroke="var(--secondary-text-color)" stroke-width="3" stroke-linecap="round" fill="none"/>
+    <circle cx="942" cy="215" r="5" class="unit"/>
   </g>
 
   ${lwzPump("pump20", "hc_pump", 845, 140)}
@@ -536,7 +535,7 @@ class LWZSchematicCard extends HTMLElement {
 
   <!-- DHW preheat tank (fireplace surplus), cold water line -->
   <g class="${hide(c.preheat_tank)}">
-    ${lwzPipe("w_cold", "M865,548 V470", { thin: true, gap: true })}
+    ${lwzPipe("w_cold", "M865,548 V425", { thin: true, gap: true })}
     <rect id="preTank" x="815" y="548" width="100" height="104" rx="16" fill="#888" opacity=".25"/>
     <rect id="preOutline" class="outline" x="815" y="548" width="100" height="104" rx="16"/>
     <text class="tl" x="865" y="596" text-anchor="middle">preheat</text>
