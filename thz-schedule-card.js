@@ -1120,6 +1120,12 @@ class ThzScheduleCard extends HTMLElement {
     });
     const parsed = parseRegisterHex(res && res.response && res.response.hex);
     if (!parsed) throw new Error(`Unexpected answer for register ${command}`);
+    // thz posts every successful raw read as a persistent notification
+    // (id thz_raw_<command>), even when the response is returned to the
+    // caller. Dismiss ours so a device read doesn't leave one per register.
+    const cmd = (res.response.command || command).toString();
+    this._hass.callService("persistent_notification", "dismiss", { notification_id: `thz_raw_${cmd}` })
+      .catch(() => {});
     return parsed;
   }
 
