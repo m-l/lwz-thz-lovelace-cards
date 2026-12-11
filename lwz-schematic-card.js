@@ -49,7 +49,11 @@
  * room_band: 0.2       # ± around room_target counted as on target
  * house_labels:
  *   upper: Upstairs hall
- *   ground: Salon
+ *   ground: Living room
+ * entities:            # your own room sensors; a room without one isn't drawn
+ *   upper: sensor.upstairs_hall_temperature
+ *   ground: sensor.living_room_temperature
+ *   feels: sensor.indoor_average
  * entities:            # override any key of LWZ_DEFAULT_ENTITIES below
  *   preheat: sensor.my_preheat_tank_temp
  * Best placed alone in a view of type "panel" so it gets the full width.
@@ -123,17 +127,20 @@ const LWZ_DEFAULT_ENTITIES = {
   // house
   room_set: "sensor.lwz403_room_set_temp",
   rc: "sensor.lwz403_inside_temp_rc",
-  upper: "sensor.upstairs_hall_temperature",
-  ground: "sensor.salon_temperature",
-  feels: "sensor.indoor_feels_like_temperature",
+  // your own room sensors (optional; each one is only drawn when set)
+  upper: null,    // e.g. sensor.upstairs_hall_temperature
+  ground: null,   // e.g. sensor.living_room_temperature
+  feels: null,    // indoor average shown under the roof
+
   // fireplace
   fire_pump: "binary_sensor.lwz403_oven_fireplace",
-  fire_water: "sensor.ehouse_salon_temp_kominek_woda",   // exit pipe: only valid while the fireplace pump runs
-  fire_burning: "binary_sensor.ehouse_kominek_burning",
-  fire_hold: "timer.kominek_fire_hold",
-  fire_fan: "switch.d7o06_komineknawiew",
-  logs_today: "counter.kominek_logs_today",
-  logs_fc: "input_number.wood_logs_today",
+  // optional fireplace extras from your own sensors/helpers (null: not shown)
+  fire_water: null,     // water temperature at the jacket exit; only valid while the fireplace pump runs
+  fire_burning: null,   // binary sensor: fire burning
+  fire_hold: null,      // timer that keeps the "burning" state between logs
+  fire_fan: null,       // switch of a fan blowing warm air from the fireplace
+  logs_today: null,     // counter of logs put in today
+  logs_fc: null,        // forecast of logs needed today
   preheat: null,
 };
 
@@ -180,6 +187,7 @@ const LWZ_I18N = {
     "target {t} ±{b}": "cel {t} ±{b}",
     "Upstairs": "Piętro",
     "Salon": "Salon",
+    "Ground floor": "Parter",
     "LWZ room sensor": "czujnik pokojowy LWZ",
     "room setpoint": "zadana pokojowa",
     "fan": "wentylator",
@@ -729,27 +737,31 @@ class LWZSchematicCard extends HTMLElement {
   <g class="${hide(!c.preheat_tank)}">
     ${lwzPipe("w_mains_direct", "M865,478 V425", { thin: true })}
     <path d="M853,481 H877" stroke="var(--secondary-text-color)" stroke-width="3" stroke-linecap="round"/>
-    <text class="ts" x="884" y="476">${T("cold water in")}</text>
+    <text class="ts" x="852" y="476" text-anchor="end">${T("cold water in")}</text>
   </g>
 
   <!-- house -->
   <path class="outline" d="M990,150 L1210,92 L1430,150"/>
   <rect class="outline" x="1000" y="148" width="420" height="500"/>
   <line x1="1000" x2="1420" y1="392" y2="392" stroke="var(--secondary-text-color)" stroke-width="2"/>
-  <text class="ts" x="1210" y="140" text-anchor="middle">${T("indoor avg")} <tspan id="v_feels" data-e="feels" class="v" fill="var(--primary-text-color)" font-size="17" font-weight="500">--</tspan><tspan id="targetTxt" dx="8"></tspan></text>
-  <text class="tl" x="1015" y="182">${c.house_labels.upper ?? T("Upstairs")}</text>
-  ${lwzVal("upper", 1015, 220, "tbb", "start")}
+  <text class="ts ${hide(c.entities.feels)}" x="1210" y="140" text-anchor="middle">${T("indoor avg")} <tspan id="v_feels" data-e="feels" class="v" fill="var(--primary-text-color)" font-size="17" font-weight="500">--</tspan><tspan id="targetTxt" dx="8"></tspan></text>
+  <g class="${hide(c.entities.upper)}">
+    <text class="tl" x="1015" y="182">${c.house_labels.upper ?? T("Upstairs")}</text>
+    ${lwzVal("upper", 1015, 220, "tbb", "start")}
+  </g>
   <text class="ts" x="1230" y="182">${T("LWZ room sensor")}</text>
   ${lwzVal("rc", 1230, 202, "t", "start")}
   <text class="ts" x="1230" y="232">${T("room setpoint")}</text>
   ${lwzVal("room_set", 1230, 252, "t", "start")}
-  <text class="tl" x="1015" y="422">${c.house_labels.ground ?? T("Salon")}</text>
-  ${lwzVal("ground", 1015, 460, "tbb", "start")}
+  <g class="${hide(c.entities.ground)}">
+    <text class="tl" x="1015" y="422">${c.house_labels.ground ?? T("Ground floor")}</text>
+    ${lwzVal("ground", 1015, 460, "tbb", "start")}
+  </g>
 
   <!-- fireplace -->
   <g id="fireg" class="fireoff ${hide(c.fireplace)}">
     <path class="hotair" d="M1400,560 V300"/>
-    <text class="ts" x="1405" y="290" text-anchor="end" id="fanTxt" data-e="fire_fan" style="cursor:pointer">${T("fan")}</text>
+    <text class="ts ${hide(c.entities.fire_fan)}" x="1405" y="290" text-anchor="end" id="fanTxt" data-e="fire_fan" style="cursor:pointer">${T("fan")}</text>
     ${lwzPipe("f_out", "M1340,510 V485 H975")}
     ${lwzPipe("f_ret", "M950,540 H1300", { gap: true })}
     <path class="unit" d="M1208,475 L1232,495 L1232,475 L1208,495 Z"/>
@@ -762,7 +774,7 @@ class LWZSchematicCard extends HTMLElement {
       <path class="flame f2" d="M1337,594 C1331,574 1347,564 1343,546 C1359,562 1359,580 1351,594 Z" fill="url(#lwzFire)"/>
       <path class="flame f3" d="M1349,594 C1347,580 1359,572 1357,558 C1367,570 1367,584 1361,594 Z" fill="url(#lwzFire)"/>
     </g>
-    ${lwzVal("fire_water", 1340, 530, "ts", "middle")}
+    <g class="${hide(c.entities.fire_water)}">${lwzVal("fire_water", 1340, 530, "ts", "middle")}</g>
   </g>
 
   </g>
@@ -791,7 +803,7 @@ class LWZSchematicCard extends HTMLElement {
   <text class="ts" x="474" y="555">${T("target")}</text>${lwzVal("heat_set", 594, 555, "t", "end")}
   <text class="ts" x="474" y="579">${T("actual")}</text>${lwzVal("heat_temp", 594, 579, "t", "end")}
   <text id="hcMix" class="ts v" data-e="flow_prop" x="594" y="627" font-size="10.5" text-anchor="end"></text>
-  <g class="${hide(c.fireplace)}">
+  <g class="${hide(c.fireplace && c.entities.logs_today)}">
     <text class="ts" x="474" y="603">${T("logs today")}</text><text id="v_logs" class="t v" data-e="logs_today" x="594" y="603" text-anchor="end">--</text>
   </g>
   <text id="updated" class="ts" x="594" y="652" text-anchor="end" opacity=".7"></text>

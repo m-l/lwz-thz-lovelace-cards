@@ -484,6 +484,9 @@ views:
         house_labels:
           upper: Upstairs hall
           ground: Salon
+        entities:
+          upper: sensor.upstairs_hall_temperature
+          ground: sensor.salon_temperature
 ```
 
 ### Options
@@ -505,7 +508,7 @@ views:
 | `header_x` | `300` | Where the header row may start (drawing units, 0–1365); lower it if you list many items, raise it for a long title |
 | `room_target` | none | Target for the indoor average: a number, an entity id, or a Jinja template (rendered live by Home Assistant). The average turns green inside the band, blue below, orange above |
 | `room_band` | `0.2` | ± around `room_target` counted as on target |
-| `house_labels.upper` / `.ground` | `Upstairs` / `Salon` (translated) | Labels of the two room sensors |
+| `house_labels.upper` / `.ground` | `Upstairs` / `Ground floor` (translated) | Labels of the two room sensors |
 | `entities.<key>` | see the top of `lwz-schematic-card.js` | Override any entity; `null` leaves it blank (`--`) |
 
 ### Header items
@@ -549,7 +552,22 @@ translated states).
 
 The card follows the Home Assistant user's language: Polish is built in, every other language falls back to English. Entity states shown as text (e.g. the DHW operating mode) are displayed as the integration reports them.
 
-The `lwz403_*` entities are the defaults from the `thz` integration. The
-house and fireplace keys (`upper`, `ground`, `feels`, `fire_*`, `logs_*`)
-default to the author's own helpers, so override them for your setup.
-`preheat` has no default; set it if your preheat tank has a sensor.
+The `lwz403_*` entities are the defaults from the `thz` integration. Your
+own sensors have no defaults, and each one is only drawn once you set it:
+
+| Key | What it shows |
+|---|---|
+| `upper`, `ground` | Room temperatures upstairs and on the ground floor (labels: `house_labels`) |
+| `feels` | Indoor average under the roof; coloured against `room_target` |
+| `fire_water` | Water temperature at the fireplace jacket exit |
+| `fire_burning`, `fire_hold` | Binary sensor and timer that mark the fire as burning |
+| `fire_fan` | Switch of a fan blowing warm air from the fireplace |
+| `logs_today`, `logs_fc` | Logs put in today and the day's forecast |
+| `preheat` | Preheat tank temperature |
+
+```yaml
+entities:
+  upper: sensor.upstairs_hall_temperature
+  ground: sensor.living_room_temperature
+  feels: sensor.indoor_average
+```
