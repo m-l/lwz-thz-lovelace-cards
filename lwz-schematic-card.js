@@ -34,6 +34,16 @@
  * stale_minutes: 25    # flag the LWZ data as stale after this many minutes without updates
  * status_chips: anomalies   # header chips: "anomalies" (default) or "all"
  * mode_control: true  # operating-mode dropdown in the header (writes select.lwz403_p_op_mode)
+ * header_items:       # optional: your own header row (replaces mode_control's placement)
+ *   - type: op_mode    # the operating-mode dropdown
+ *   - entity: sensor.house_power          # value: icon, name, state; tap = more-info
+ *     name: House
+ *     icon: mdi:lightning-bolt
+ *   - type: button                        # button: lit while its entity is on
+ *     entity: script.lwz_live_mode
+ *     name: Live
+ *     icon: mdi:play-speed
+ *     tap_action: { action: toggle }      # toggle | more-info | perform-action | navigate | url | none
  * room_target: 20.8   # number, entity id, or Jinja template; colours the indoor average
  * room_band: 0.2       # ± around room_target counted as on target
  * house_labels:
@@ -212,6 +222,7 @@ const LWZ_I18N = {
     "⚠ LWZ data stale: last update {t} ({m} min ago)": "⚠ Nieaktualne dane LWZ: ostatnio {t} ({m} min temu)",
     "LWZ data: {t}": "Dane LWZ: {t}",
     'Switch the LWZ to "{v}"?': "Przełączyć LWZ na „{v}”?",
+    'Run "{v}"?': "Uruchomić „{v}”?",
     // operating modes
     "Standby": "Gotowość",
     "Automatic": "Automatyczny",
@@ -240,6 +251,10 @@ function lwzTempColor(t, scale = "water") {
   const f = Math.min(1, Math.max(0, (t - lo) / (hi - lo)));
   const hue = 215 - 215 * f;
   return `hsl(${hue.toFixed(0)}, 78%, ${(52 - 6 * f).toFixed(0)}%)`;
+}
+
+function lwzEsc(v) {
+  return String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 }
 
 const LWZ_CSS = `
@@ -307,6 +322,22 @@ const LWZ_CSS = `
              background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #888);
              border-radius: 6px; padding: 3px 6px; cursor: pointer; }
   .modebox select:disabled { opacity: .5; cursor: progress; }
+  .hdr { display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: center; align-items: center;
+         gap: 4px 10px; height: 100%; box-sizing: border-box; font-family: inherit; font-size: 13px;
+         color: var(--secondary-text-color); }
+  .hdr .chips { display: contents; }
+  .hchip { white-space: nowrap; color: var(--primary-text-color); }
+  .hchip i { font-style: normal; margin-right: 3px; }
+  .hitem, .hbtn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; box-sizing: border-box;
+         border: 1px solid var(--divider-color, rgba(127,127,127,.35)); border-radius: 13px; white-space: nowrap;
+         font: inherit; font-size: 13px; color: var(--primary-text-color); background: var(--card-background-color, transparent);
+         cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .hitem:hover, .hbtn:hover { border-color: var(--primary-color, #03a9f4); }
+  .hitem .hname { color: var(--secondary-text-color); }
+  .hitem .hval { font-weight: 500; }
+  .hbtn.on { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+  .hdr ha-icon { --mdc-icon-size: 17px; display: inline-flex; }
+  .hdr .modebox { height: auto; }
   @media (prefers-reduced-motion: reduce) {
     .flowing .dash, .running .rotor, .fanspin .rotor, .airflow .air, .burning .flame, .fanon .hotair, .defrost-on { animation: none; }
   }
@@ -372,6 +403,7 @@ class LWZSchematicCard extends HTMLElement {
       stale_minutes: 25,
       status_chips: "anomalies",
       mode_control: true,
+      header_items: null,   // null: [op_mode] when mode_control, else nothing
       ...config,
       entities: { ...LWZ_DEFAULT_ENTITIES, ...(config.entities || {}) },
       house_labels: { upper: null, ground: null, ...(config.house_labels || {}) },
@@ -526,9 +558,8 @@ class LWZSchematicCard extends HTMLElement {
 
   <!-- header -->
   <text class="title" x="20" y="38">${c.title ?? T("LWZ heat pump")}</text>
-  <text id="chips" class="chip" x="${c.mode_control ? 1105 : 1345}" y="36" text-anchor="end"></text>
-  <foreignObject x="1115" y="14" width="235" height="34" class="${hide(c.mode_control)}">
-    <div xmlns="http://www.w3.org/1999/xhtml" class="modebox"><span>${T("operating mode")}</span><select id="opMode"></select></div>
+  <foreignObject x="${Number(c.header_x ?? 300)}" y="2" width="${1355 - Number(c.header_x ?? 300)}" height="58">
+    <div xmlns="http://www.w3.org/1999/xhtml" class="hdr" id="hdr"><span class="chips" id="chips"></span>${this._headerHtml()}</div>
   </foreignObject>
   <text id="statusline" class="t" x="20" y="64"></text>
 
@@ -784,8 +815,9 @@ class LWZSchematicCard extends HTMLElement {
       });
     });
     // operating mode dropdown
+    this._bindHeader();
     const sel = this.shadowRoot.getElementById("opMode");
-    sel.addEventListener("change", async () => {
+    if (sel) sel.addEventListener("change", async () => {
       const entity_id = this._config.entities.op_mode;
       const option = sel.value, prev = this._str("op_mode");
       if (!entity_id || option === prev) return;
@@ -799,6 +831,112 @@ class LWZSchematicCard extends HTMLElement {
       finally { sel.disabled = false; }
     });
     this._built = true;
+  }
+
+  // ---------- header items ----------
+  _items() {
+    const c = this._config;
+    if (Array.isArray(c.header_items)) return c.header_items.filter((it) => it && typeof it === "object");
+    return c.mode_control ? [{ type: "op_mode" }] : [];
+  }
+  _itemType(it) {
+    if (it.type === "op_mode" || it.type === "button") return it.type;
+    return "entity";
+  }
+  _headerHtml() {
+    return this._items().map((it, i) => {
+      const type = this._itemType(it);
+      if (type === "op_mode") {
+        return `<div class="modebox"><span>${lwzEsc(it.name ?? this._t("operating mode"))}</span><select id="opMode"></select></div>`;
+      }
+      const icon = it.icon ? `<ha-icon icon="${lwzEsc(it.icon)}"></ha-icon>` : "";
+      if (type === "button") {
+        return `<button type="button" class="hbtn" id="hi_${i}" data-hi="${i}">${icon}<span class="hname" id="hn_${i}"></span></button>`;
+      }
+      return `<div class="hitem" id="hi_${i}" data-hi="${i}" role="button" tabindex="0">${icon}<span class="hname" id="hn_${i}"></span><span class="hval" id="hv_${i}"></span></div>`;
+    }).join("");
+  }
+  _bindHeader() {
+    this.shadowRoot.querySelectorAll("[data-hi]").forEach((el) => {
+      const it = this._items()[Number(el.dataset.hi)];
+      if (!it) return;
+      let timer = null, held = false;
+      const start = () => { held = false; clearTimeout(timer); timer = setTimeout(() => { held = true; this._action(it, it.hold_action || { action: "more-info" }); }, 550); };
+      const cancel = () => clearTimeout(timer);
+      el.addEventListener("pointerdown", start);
+      ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => el.addEventListener(ev, cancel));
+      el.addEventListener("contextmenu", (ev) => ev.preventDefault());
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (held) { held = false; return; }
+        const def = this._itemType(it) === "button" && it.entity ? { action: "toggle" } : { action: "more-info" };
+        this._action(it, it.tap_action || def);
+      });
+      el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); el.click(); } });
+    });
+  }
+  async _action(it, act) {
+    const a = act?.action || "none";
+    const entityId = act.entity || it.entity;
+    if (a === "none") return;
+    if (act.confirmation) {
+      const txt = typeof act.confirmation === "object" && act.confirmation.text ? act.confirmation.text
+        : this._t("Run \"{v}\"?", { v: it.name || entityId || "" });
+      if (!window.confirm(txt)) return;
+    }
+    try {
+      if (a === "more-info") {
+        if (entityId) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId } }));
+      } else if (a === "toggle") {
+        if (entityId) await this._hass.callService("homeassistant", "toggle", { entity_id: entityId });
+      } else if (a === "perform-action" || a === "call-service") {
+        const svc = act.perform_action || act.service || "";
+        const [domain, service] = svc.split(".", 2);
+        if (!domain || !service) return;
+        await this._hass.callService(domain, service, { ...(act.data || act.service_data || {}) }, act.target);
+      } else if (a === "navigate" && act.navigation_path) {
+        history.pushState(null, "", act.navigation_path);
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      } else if (a === "url" && act.url_path) {
+        window.open(act.url_path, act.new_tab === false ? "_self" : "_blank");
+      }
+    } catch (e) {
+      console.warn("lwz-schematic-card: header action failed", e);
+    }
+  }
+  _entityValue(id) {
+    const st = this._hass.states[id];
+    if (!st) return "--";
+    if (st.state === "unavailable" || st.state === "unknown") return "--";
+    if (typeof this._hass.formatEntityState === "function") {
+      try { return this._hass.formatEntityState(st); } catch (e) { /* fall through */ }
+    }
+    const v = parseFloat(st.state);
+    const u = st.attributes.unit_of_measurement || "";
+    if (Number.isNaN(v)) return st.state;
+    return `${this._n(v, Number.isInteger(v) ? 0 : 1)}${u ? " " + u : ""}`;
+  }
+  _updateHeader() {
+    const $ = (id) => this.shadowRoot.getElementById(id);
+    this._items().forEach((it, i) => {
+      const type = this._itemType(it);
+      if (type === "op_mode") return;
+      const st = it.entity ? this._hass.states[it.entity] : undefined;
+      const name = it.name ?? (type === "button" && !st ? "" : (st?.attributes.friendly_name ?? it.entity ?? ""));
+      const nEl = $(`hn_${i}`);
+      if (nEl && nEl.textContent !== name) nEl.textContent = name;
+      if (type === "button") {
+        const on = !!st && ["on", "active", "open", "playing", "home"].includes(st.state);
+        $(`hi_${i}`)?.classList.toggle("on", on);
+      } else {
+        const vEl = $(`hv_${i}`);
+        const val = it.entity ? this._entityValue(it.entity) : "";
+        if (vEl && vEl.textContent !== val) vEl.textContent = val;
+      }
+      const el = $(`hi_${i}`);
+      const title = it.entity || "";
+      if (el && el.title !== title) el.title = title;
+    });
   }
 
   // ---------- update ----------
@@ -952,14 +1090,14 @@ class LWZSchematicCard extends HTMLElement {
 
     // header chips
     const chips = [];
-    const chip = (txt, col) => `<tspan dx="14" fill="${col}">● </tspan><tspan fill="var(--primary-text-color)">${txt}</tspan>`;
+    const chip = (txt, col) => `<span class="hchip"><i style="color:${col}">●</i>${lwzEsc(txt)}</span>`;
     const all = c.status_chips === "all";
     const season = this._str("season");
     if (season && (all || season !== "winter")) chips.push(chip(this._t(season), season === "winter" ? "#4fc3f7" : "#ffb300"));
     const hcm = this._str("hc_op_mode");
     if (hcm && (all || hcm !== "normal")) chips.push(chip(this._t("HC {v}", { v: hcm }), all ? "#90a4ae" : "#ffb300"));
     const opm = this._str("op_mode");
-    if (opm && !c.mode_control && (all || opm !== "automatic")) chips.push(chip(opm, all ? "#90a4ae" : "#ffb300"));
+    if (opm && !this._items().some((it) => it.type === "op_mode") && (all || opm !== "automatic")) chips.push(chip(opm, all ? "#90a4ae" : "#ffb300"));
     // keep the dropdown in sync (unless the user is in the middle of choosing)
     const sel = $("opMode"), opSt = this._st("op_mode");
     if (sel && opSt && this.shadowRoot.activeElement !== sel && !sel.disabled) {
@@ -978,6 +1116,7 @@ class LWZSchematicCard extends HTMLElement {
     const chipsEl = $("chips");
     const chipsHtml = chips.join("");
     if (chipsEl.innerHTML !== chipsHtml) chipsEl.innerHTML = chipsHtml;
+    this._updateHeader();
 
     const status = [];
     status.push(mode);

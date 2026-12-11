@@ -496,10 +496,51 @@ views:
 | `stale_minutes` | `25` | Mark the LWZ data as stale (orange warning) after this many minutes without an update |
 | `status_chips` | `anomalies` | Header chips: only unusual states (summer, non-normal modes, EVU blocked, faults), or `all` |
 | `mode_control` | `true` | Operating-mode dropdown in the header; changes `select.lwz403_p_op_mode` (standby, manual and emergency ask for confirmation) |
+| `header_items` | none | Your own items in the header row (see below). When set, it replaces `mode_control`: list `type: op_mode` where you want the dropdown |
+| `header_x` | `300` | Where the header row may start (drawing units, 0–1365); lower it if you list many items, raise it for a long title |
 | `room_target` | none | Target for the indoor average: a number, an entity id, or a Jinja template (rendered live by Home Assistant). The average turns green inside the band, blue below, orange above |
 | `room_band` | `0.2` | ± around `room_target` counted as on target |
 | `house_labels.upper` / `.ground` | `Upstairs` / `Salon` (translated) | Labels of the two room sensors |
 | `entities.<key>` | see the top of `lwz-schematic-card.js` | Override any entity; `null` leaves it blank (`--`) |
+
+### Header items
+
+The right side of the header holds the status chips and a row of items you
+configure. Items are right-aligned and wrap to a second line if they don't
+fit.
+
+```yaml
+type: custom:lwz-schematic-card
+header_items:
+  - type: op_mode                      # the operating-mode dropdown
+  - entity: sensor.house_power         # value: icon, name and state; tap opens more-info
+    name: House
+    icon: mdi:lightning-bolt
+  - type: button                       # button: highlighted while its entity is on
+    entity: script.lwz_live_mode
+    name: Live
+    icon: mdi:play-speed
+    tap_action: { action: toggle }     # the default for a button with an entity
+  - type: button
+    name: Refresh
+    icon: mdi:reload
+    tap_action:
+      action: perform-action
+      perform_action: script.lwz_refresh_all
+      confirmation: true               # or { text: "..." }
+```
+
+| Item key | Meaning |
+|---|---|
+| `type` | `op_mode`, `button`, or omit for a value item |
+| `entity` | Entity shown (value item) or whose on/off state lights the button |
+| `name` | Label; a value item defaults to the entity's friendly name |
+| `icon` | Any `mdi:` icon; none if omitted |
+| `tap_action` | `more-info` (default for values), `toggle` (default for buttons with an entity), `perform-action` (`perform_action`, `data`, `target`), `navigate` (`navigation_path`), `url` (`url_path`), `none`; optional `confirmation` |
+| `hold_action` | Same keys; default `more-info` |
+
+Values use Home Assistant's own state formatting (units, number format,
+translated states).
 
 The card follows the Home Assistant user's language: Polish is built in, every other language falls back to English. Entity states shown as text (e.g. the DHW operating mode) are displayed as the integration reports them.
 
