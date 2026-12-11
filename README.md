@@ -122,6 +122,8 @@ temperature for HC1/HC2, DHW temperature for DHW, fan stage for Fan), shown
 above the grid so you can see and change both halves of the schedule in one
 place.
 
+<img width="900" alt="Weekly Schedule Card: HC1 comfort windows for each weekday, with the Day, Night and Standby setpoints" src="images/schedule-card.png" />
+
 ### The model: comfort windows, not "setback windows"
 
 The underlying registers (`programHC1_*`, `programDHW_*`, `programFan_*`,
@@ -411,6 +413,8 @@ evaporator, compressor, expansion valve, condenser, electric booster, then
 the split into the circulation pump (heating flow to the floors) and the
 cylinder primary pump (coil in the 200 l DHW cylinder), with the common
 return passing the solar heat exchanger back to the condenser.
+
+<img width="1440" alt="Schematic Card: compressor heating the floors, fireplace pump running, preheat tank, header items" src="images/schematic-card.png" />
 
 Optional extras: solar collectors, a water-jacket fireplace that injects
 into the floor flow through a thermostatic mixing valve, and a DHW preheat
