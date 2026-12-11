@@ -28,7 +28,8 @@
  * title: LWZ 403 SOL
  * solar: true          # draw collectors + solar heat exchanger (default true)
  * fireplace: true      # draw the fireplace (default true)
- * preheat_tank: true   # draw the fireplace-charged DHW preheat tank (default false)
+ * preheat_tank: true   # draw the DHW preheat tank on the cold-water line (default false)
+ * preheat_volume: 200  # litres shown on the preheat tank (null: no label)
  * ventilation: true    # draw the ventilation fan box (default true)
  * min_width: 960       # px; below this the card scrolls sideways (0 = always shrink)
  * stale_minutes: 25    # flag the LWZ data as stale after this many minutes without updates
@@ -396,6 +397,7 @@ class LWZSchematicCard extends HTMLElement {
       solar: true,
       fireplace: true,
       preheat_tank: false,
+      preheat_volume: 200,  // litres shown on the preheat tank; null hides it
       ventilation: true,
       fire_mix_limit: LWZ_FIRE_MIX_LIMIT,
       room_target: null,
@@ -716,12 +718,18 @@ class LWZSchematicCard extends HTMLElement {
     <rect id="preTank" x="815" y="548" width="100" height="104" rx="16" fill="#888" opacity=".25"/>
     <rect id="preOutline" class="outline" x="815" y="548" width="100" height="104" rx="16"/>
     <text class="tl" x="865" y="596" text-anchor="middle">${T("preheat")}</text>
-    <text class="ts" x="865" y="612" text-anchor="middle">200 l</text>
+    <text class="ts" x="865" y="612" text-anchor="middle">${c.preheat_volume ? `${lwzEsc(c.preheat_volume)} l` : ""}</text>
     ${lwzVal("preheat", 865, 636, "ts")}
     ${lwzPipe("w_mains", "M865,686 V652", { thin: true })}
     <path d="M853,689 H877" stroke="var(--secondary-text-color)" stroke-width="3" stroke-linecap="round"/>
     <text class="ts" x="884" y="684">${T("cold water in")}</text>
-    ${lwzPipe("f_pre", "M1325,602 V636 H915 M915,646 H1355 V602", { thin: true, gap: true })}
+    <g class="${hide(c.fireplace)}">${lwzPipe("f_pre", "M1325,602 V636 H915 M915,646 H1355 V602", { thin: true, gap: true })}</g>
+  </g>
+  <!-- no preheat tank: cold water straight into the cylinder -->
+  <g class="${hide(!c.preheat_tank)}">
+    ${lwzPipe("w_mains_direct", "M865,478 V425", { thin: true })}
+    <path d="M853,481 H877" stroke="var(--secondary-text-color)" stroke-width="3" stroke-linecap="round"/>
+    <text class="ts" x="884" y="476">${T("cold water in")}</text>
   </g>
 
   <!-- house -->
@@ -1211,6 +1219,7 @@ class LWZSchematicCard extends HTMLElement {
     $("preOutline").setAttribute("stroke-dasharray", this._st("preheat") ? "" : "5 4");
     this._pipe("w_cold", tPre, false);
     this._pipe("w_mains", 10, false);
+    this._pipe("w_mains_direct", 10, false);
     this._pipe("f_pre", tPre === null ? null : tPre, false);
 
     // fireplace

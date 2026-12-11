@@ -490,7 +490,8 @@ views:
 | `solar` | `true` | Draw the collectors and solar heat exchanger |
 | `fireplace` | `true` | Draw the fireplace, its mixing valve and the logs counter |
 | `fire_mix_limit` | `42` | Temperature limit of the fireplace mixing valve, °C |
-| `preheat_tank` | `false` | Draw the fireplace-charged DHW preheat tank |
+| `preheat_tank` | `false` | Draw the DHW preheat tank on the cold-water line (charged by the fireplace when `fireplace` is on). Without it, cold water goes straight into the cylinder |
+| `preheat_volume` | `200` | Litres shown on the preheat tank; `null` for no label |
 | `ventilation` | `true` | Draw the ventilation fan box |
 | `min_width` | `960` | Minimum drawing width in px; narrower screens (phones) scroll sideways. `0` = always shrink to fit |
 | `stale_minutes` | `25` | Mark the LWZ data as stale (orange warning) after this many minutes without an update |
