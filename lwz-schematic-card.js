@@ -295,11 +295,12 @@ const LWZ_CSS = `
   .flowing .dash { opacity: 1; animation: lwzflow .9s linear infinite; }
   .flowing.rev .dash { animation-direction: reverse; }
   @keyframes lwzflow { to { stroke-dashoffset: -18; } }
-  /* refrigerant (R407C): narrower pipe, moving dashes instead of dots */
+  /* refrigerant (R407C): narrower pipe, long dark dashes instead of white dots,
+     so it can't be mistaken for (thin) water pipes */
   .ref .pipe { stroke-width: 6; }
-  .ref .dash { stroke-dasharray: 8 6; stroke-width: 2; }
+  .ref .dash { stroke: rgba(0,0,0,.6); stroke-dasharray: 11 5; stroke-width: 2.5; stroke-linecap: butt; }
   .flowing.ref .dash { animation-name: lwzflowref; }
-  @keyframes lwzflowref { to { stroke-dashoffset: -14; } }
+  @keyframes lwzflowref { to { stroke-dashoffset: -16; } }
   .rotor { transform-box: fill-box; transform-origin: center; }
   .running .rotor { animation: lwzspin 1.1s linear infinite; }
   .running > circle.unit { fill: rgba(102,187,106,.35); stroke: #66bb6a; }
@@ -811,7 +812,7 @@ class LWZSchematicCard extends HTMLElement {
   <!-- legend -->
   <g>
     <path d="M24,700 H58" stroke="hsl(15,78%,50%)" stroke-width="6" stroke-linecap="round"/>
-    <path d="M24,700 H58" stroke="rgba(255,255,255,.75)" stroke-width="2" stroke-dasharray="8 6"/>
+    <path d="M24,700 H58" stroke="rgba(0,0,0,.6)" stroke-width="2.5" stroke-dasharray="11 5"/>
     <text class="ts" x="66" y="704">${T("refrigerant (R407C)")}</text>
     <path d="M200,700 H234" stroke="hsl(130,78%,48%)" stroke-width="9" stroke-linecap="round"/>
     <path d="M200,700 H234" stroke="rgba(255,255,255,.75)" stroke-width="3" stroke-dasharray="2 16" stroke-linecap="round"/>
